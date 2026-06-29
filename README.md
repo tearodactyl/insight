@@ -105,25 +105,3 @@ curl -sL https://insight.zeromachine.io/insight/ | grep -o '<title[^>]*>[^<]*</t
 **Pass criteria:** status template contains **`livenet ? 'mainnet'`**; first static `<title>` is **Zero Insight**; **Warnings** row hidden when **`getinfo.errors`** is empty or a partition-check message (`blocks received in the last`).
 
 Procedure detail: [InsightFix.md §4.3](InsightFix.md) (cache flush), [InsightBlock.md §5.7](InsightBlock.md#57-deploying-updated-explorer-packages) (package **`npm install`** path when pulling from GitHub instead of hot-copy).
-
-### Git commit identity
-
-Insight stack commits should author as **`tearodactyl <<author-email>>`**.
-
-Scripts live under **`<scripts-dir>/`** (shared across clones, not in this docs repo):
-
-```sh
-# Once per clone (local only, does not change global git config)
-bash <scripts-dir>/git-author-setup.sh \
-  <workdir>/insight-ui-zero \
-  <workdir>/insight-api-zero \
-  <workdir>/bitcore-node-zero \
-  <workdir>/bitcore-lib-zero \
-  <workdir>
-
-# Optional hook in each code repo
-cp <scripts-dir>/pre-commit-check-author insight-ui-zero/.git/hooks/pre-commit
-chmod +x insight-ui-zero/.git/hooks/pre-commit
-```
-
-Older pushes under a personal email are unchanged unless history is rewritten (force-push to **`zerocurrencycoin/*`** only if org policy allows it).
