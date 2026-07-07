@@ -51,7 +51,7 @@ and three artifact directories.
 | Document / path | Holds |
 |---|---|
 | [README.md](README.md) | This overview, documentation map, role-based entry points |
-| [InsightBlock.md](InsightBlock.md) | Operations reference: install, launch, recovery, systemd, nginx, integrator API appendices |
+| [InsightBlock.md](InsightBlock.md) | Operations reference: **`zero.conf`** (**section 2.2**), install, launch, recovery, systemd, nginx |
 | [InsightFix.md](InsightFix.md) | Production crash signatures, mitigations, deployed hardening, monitoring |
 | [InsightPort.md](InsightPort.md) | Fork lineage, versions, upgrade walls, build-toolchain survey |
 | [`config/`](config/) | Example configuration for the host environment that serves the explorer (`zerod`, `bitcore`, nginx, journald, and related units) |

@@ -97,29 +97,66 @@ sources nvm *below* its `[ -z "$PS1" ] && return` guard, so a non-interactive
 shell (`bash -c 'node …'`) skips nvm and falls through to v8.10.0. Before deploy,
 run `node --check` with the absolute v8.17.0 path, not a bare `node`.
 
-### 2.2 zerod datadir
+### 2.2 zerod configuration (`zero.conf`)
 
-`/home/ubuntu/.zero/` — the node's entire state. This is zerod's default for user
-`ubuntu`, so `zero.conf` carries no `datadir=` line; the unit pins `-datadir`
-anyway for explicitness.
+**Central reference for Insight backend flags.** Sample file: [`config/zero.conf`](config/zero.conf). Node.js connector (RPC/ZMQ creds must match): [`config/bitcore-node.json`](config/bitcore-node.json). Flag semantics and `-dbcache` sizing math: `zero/ZeroStruct.md` section **4** and **5**.
+
+Live path: `~/.zero/zero.conf` (mode **600**). `datadir=` and `pid=` are **not** in the sample — `zerod.service` passes `-datadir` / `-pid` on the command line ([`config/zerod.service`](config/zerod.service)).
+
+#### Required (`zero.conf`)
+
+| Key | Sample value | Role |
+|-----|--------------|------|
+| `experimentalfeatures` | `1` | Gate for `-insightexplorer` |
+| `insightexplorer` | `1` | Master switch: address + spent + timestamp indexes and explorer RPCs |
+| `txindex` | `1` | Arbitrary tx lookup (`getrawtransaction` by txid) |
+| `server` | `1` | Enable JSON-RPC |
+| `rpcallowip` | `127.0.0.1` | Confine RPC to loopback (Zero has no per-interface RPC bind) |
+| `rpcport` / `port` | `23811` / `23801` | Must match **section 1.1** and `bitcore-node.json` |
+| `rpcuser` / `rpcpassword` | (secret) | Must match `bitcore-node.json` `servicesConfig.bitcoind.connect[]` |
+| `zmqpubrawtx` / `zmqpubhashblock` | `tcp://127.0.0.1:28332` | Event feed for bitcore; same port, multiplexed topics (Appendix A) |
+
+Do **not** list separate `addressindex=1` / `spentindex=1` / `timestampindex=1` — on Zero, `-insightexplorer` sets all three (`zero/src/main.cpp`).
+
+#### Suggested (`zero.conf`)
+
+| Key | Typical value | Notes |
+|-----|---------------|-------|
+| `rpcworkqueue` | `1024` | In sample; default **16** causes API "work queue depth exceeded" under burst |
+| `dbcache` | `4096` or `2048` | **Not in committed prod sample** — set per host. **4096** MiB when **8+ GiB** RAM budget for `zerod` alone; **2048** on a **4 GiB** VPS with bitcore co-resident. Omitted -> default ~**800** MiB (under-provisioned for insight indexes). **75%** of `-dbcache` goes to block-tree LevelDB when `-insightexplorer` is on |
+| `uacomment` | `bitcore` | Optional UA string |
+| `showmetrics` | `0` | Screen off on servers |
+
+#### CLI / systemd only (not permanent `zero.conf` keys)
+
+| Item | When | Command / location |
+|------|------|-------------------|
+| **`-reindex`** | First time `-insightexplorer` on an **existing** datadir; after dirty shutdown repair | One run: `zerod -reindex -conf=... -datadir=...` then remove flag. Prefer enabling insight flags **before** first sync |
+| `-datadir` / `-pid` | Always on prod | `zerod.service` `ExecStart` (sample omits from conf) |
+| `-blocknotify` / shell hooks | N/A for Insight | Use ZMQ; default Zero builds skip shell notify (**zero/BUILD_ZERO.md** **4.6.1**) |
+
+#### `bitcore-node.json` (must align)
+
+| Field | Must match |
+|-------|------------|
+| `servicesConfig.bitcoind.connect[].rpcport` | `zero.conf` `rpcport` |
+| `rpcuser` / `rpcpassword` | `zero.conf` |
+| `zmqpubrawtx` / `zmqpubhashblock` | `zero.conf` bind URLs |
+
+Connect-mode wiring: **section 3.1**. Sample: [`config/bitcore-node.json`](config/bitcore-node.json).
+
+#### Datadir layout
+
+`/home/ubuntu/.zero/` — zerod's default datadir for user `ubuntu`.
 
 | Item | Path | Notes |
 |---|---|---|
-| daemon config | `~/.zero/zero.conf` | holds RPC creds; mode 600. Verbatim in [`config/zero.conf`](config/zero.conf) |
-| pidfile | `~/.zero/zerod.pid` | written by zerod `-pid`, matched by unit `PIDFile=`. Not a lock |
+| daemon config | `~/.zero/zero.conf` | **section 2.2**; sample [`config/zero.conf`](config/zero.conf) |
+| pidfile | `~/.zero/zerod.pid` | `-pid` / unit `PIDFile=`; not a lock |
 | env lock | `~/.zero/.lock` | 0-byte advisory fd-lock |
-| UTXO set | `~/.zero/chainstate/` | leveldb; `chainstate/LOCK` is fd-locked |
-| block files + index | `~/.zero/blocks/`, `~/.zero/blocks/index/` | leveldb; `index/LOCK` fd-locked |
-| debug log | `~/.zero/debug.log` | zerod's own log |
-
-zerod creates the datadir tree mode `700` and its config mode `600`; the
-credentials in `zero.conf` must not be group- or world-readable.
-
-The Insight-required `zero.conf` directives — full file in [`config/`](config/) —
-are `txindex=1`, `insightexplorer=1`, and `experimentalfeatures=1`: the
-address/spent indexes and explorer RPCs gate behind them, and `insightexplorer`
-itself requires `experimentalfeatures`. `server=1` enables RPC;
-`rpcallowip=127.0.0.1` confines it to loopback.
+| UTXO set | `~/.zero/chainstate/` | leveldb |
+| block files + index | `~/.zero/blocks/`, `~/.zero/blocks/index/` | insight indexes in `blocks/index/` |
+| debug log | `~/.zero/debug.log` | zerod log |
 
 ### 2.3 bitcore install
 

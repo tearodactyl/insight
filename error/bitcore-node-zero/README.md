@@ -65,15 +65,14 @@ the Zero Insight home page should load.
 
 ### zerod / zero.conf Insight flags
 
-The address, spent, and timestamp index RPCs that `bitcore-node-zero` calls are
-not present in a stock node. On `zerod`, enable them with:
+On **`zerod`**, **`insightexplorer=1`** (with **`experimentalfeatures=1`** and **`txindex=1`**) is the master switch -- it enables address, spent, and timestamp indexes together. You do **not** need separate **`addressindex=1`** / **`spentindex=1`** lines as on some Pirate docs.
+
+Minimum set (prod template with ZMQ and RPC hardening: **`config/zero.conf`**):
 
 ```
-insightexplorer=1      # master switch — compiles in the Insight RPCs
+experimentalfeatures=1
+insightexplorer=1
 txindex=1
-addressindex=1
-spentindex=1
-timestampindex=1
 ```
 
 These back the RPCs `getrawtransaction`, `getaddresstxids`, `getaddressbalance`,
