@@ -3,6 +3,11 @@
 Operations and engineering documentation for the Zero Insight block explorer — the
 public block explorer for the Zero (ZER) chain, and the node it runs against.
 
+**Audience:** specialty ops. Beyond the project lead, at most a handful of people
+worldwide need this tree. General Zero users and builders stay in the node-repo
+docs (**BUILD_ZERO**, **ZERO_COIN**, **README**); those keep only a short explorer
+pointer, not this runbook.
+
 ## Introduction
 
 The explorer is one Node process (`bitcore`) fronting one Zero full node (`zerod`),

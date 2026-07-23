@@ -1,8 +1,7 @@
 # Zero (ZER) Insight Block Explorer — Operations Reference
 
 > The how-to-run-it reference for the Zero Insight explorer.
-> Audience: the server administrator running `zerod` and `bitcore`. Expert reader
-> assumed (senior Linux sysadmin + software engineer).
+> **Audience:** Insight block explorer **admins** and **developers** (bitcore, nginx, Cloudflare, host lifecycle). For **zerod** internals, flags semantics, and contributor-oriented node structure, see **`zero/ZeroStruct.md`** -- do not duplicate that material here beyond host-facing knobs.
 >
 > Part of the Zero Insight explorer docs — see [README.md](README.md) for the
 > project overview, the documentation map, and role-based entry points (Admin,
@@ -123,7 +122,7 @@ Do **not** list separate `addressindex=1` / `spentindex=1` / `timestampindex=1` 
 | Key | Typical value | Notes |
 |-----|---------------|-------|
 | `rpcworkqueue` | `1024` | In sample; default **16** causes API "work queue depth exceeded" under burst |
-| `dbcache` | `4096` or `2048` | **Not in committed prod sample** — set per host. **4096** MiB when **8+ GiB** RAM budget for `zerod` alone; **2048** on a **4 GiB** VPS with bitcore co-resident. Omitted -> default ~**800** MiB (under-provisioned for insight indexes). **75%** of `-dbcache` goes to block-tree LevelDB when `-insightexplorer` is on |
+| `dbcache` | `800` or `2048` | **MiB**. Default **800**. **4 GiB** VPS with bitcore: **800** is feasible; **8 GiB** `zerod`-heavy: **2048** (validate via `Cache configuration:` / tip `cache=`). **4096** often excessive. **75%** of `dbcache` → block-tree when insight on -- `ZeroStruct.md` **4.3** |
 | `uacomment` | `bitcore` | Optional UA string |
 | `showmetrics` | `0` | Screen off on servers |
 
@@ -131,7 +130,7 @@ Do **not** list separate `addressindex=1` / `spentindex=1` / `timestampindex=1` 
 
 | Item | When | Command / location |
 |------|------|-------------------|
-| **`-reindex`** | First time `-insightexplorer` on an **existing** datadir; after dirty shutdown repair | One run: `zerod -reindex -conf=... -datadir=...` then remove flag. Prefer enabling insight flags **before** first sync |
+| **`-reindex`** | First time `-insightexplorer` on an **existing** datadir; after dirty shutdown repair | **Operational CLI one-shot:** `zerod -reindex ...`. **Never** `reindex=1` in `zero.conf` (sticky wipe every restart). Leave insight/`txindex` flags **stable** after a good build -- flipping them forces another full rebuild. Prefer flags set **before** first sync. Internals (`DB_FLAG`, markers): `zero/ZeroStruct.md` **§13.1–13.2** only |
 | `-datadir` / `-pid` | Always on prod | `zerod.service` `ExecStart` (sample omits from conf) |
 | `-blocknotify` / shell hooks | N/A for Insight | Use ZMQ; default Zero builds skip shell notify (**zero/BUILD_ZERO.md** **4.6.1**) |
 
@@ -421,8 +420,9 @@ Insight-specific pieces are spelled out here.
 
    Set `zero.conf` mode 600. Start zerod and let it complete its initial block
    download and verify before bringing bitcore up — that first sync runs 7–8 hours
-   (§3.3). `txindex=1`/`insightexplorer=1` on a pre-existing datadir force a one-time
-   reindex, so enable them before first sync if possible.
+   (§3.3). Enable `txindex`/`insightexplorer` **before** first sync when possible. Do **not**
+   flip those flags on a finished datadir without planning a full rebuild (CLI `-reindex`);
+   never put `reindex=1` in conf. Details: `zero/ZeroStruct.md` **§13**.
 
 3. **bitcore app.** Create the app dir the upstream way —
    `bitcore-node create mynode` — which is where the literal name `mynode` comes from
