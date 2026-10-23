@@ -67,7 +67,7 @@ the Zero Insight home page should load.
 
 On **`zerod`**, **`insightexplorer=1`** (with **`experimentalfeatures=1`** and **`txindex=1`**) is the master switch -- it enables address, spent, and timestamp indexes together. You do **not** need separate **`addressindex=1`** / **`spentindex=1`** lines as on some Pirate docs.
 
-Minimum set (prod template with ZMQ and RPC hardening: **`config/zero.conf`**):
+Minimum set (prod template with ZMQ and RPC hardening: [`config/zero.conf`](../../config/zero.conf) in this repository):
 
 ```
 experimentalfeatures=1

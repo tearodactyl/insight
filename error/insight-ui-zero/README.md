@@ -72,4 +72,4 @@ Copyright 2013-2015 BitPay, Inc.
 
 ## Deployed template note
 
-Reference copy: `samples/views/includes/connection.html`. See InsightFix.md §4a.
+Reference copy: `samples/views/includes/connection.html`. See InsightSetup.md §7.9 in the Insight documentation repository.

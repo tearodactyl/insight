@@ -416,7 +416,7 @@ Where "xxx" can be:
 ```
 
 JSON `data` fields: `usd`, `btc`, and `binance` (alias of `usd` for the compiled UI).
-See `error/currency.js` and InsightFix.md §2.3.
+See `error/currency.js` and InsightSetup.md §7.5 in the Insight documentation repository.
 
 ### Current Supply
 ```

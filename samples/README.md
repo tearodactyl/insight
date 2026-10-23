@@ -56,8 +56,8 @@ removing the `<link>` from `index.html`.
 
 Behaviour bound to those names (including currency conversion) is implemented in the
 compiled UI bundle (`public/js/main.min.js`), not in this directory. Which paths need
-grunt, hand-patching, or neither: [InsightPort.md §6.3](../InsightPort.md#63-did-horizens-changes-require-a-gruntbower-rebuild-yes--verified)
-(load order, decision table, hand-patch workflow, §6.4 rebuild prerequisites).
+grunt, hand-patching, or neither: [InsightSetup.md Appendix C](../InsightSetup.md#appendix-c--ui-bundle-what-needs-a-rebuild)
+(load order, decision table, hand-patch workflow, rebuild prerequisites).
 
 Backend `.js` under `insight-api-zero/lib/` is separate from the UI bundle; see
-[`error/`](../error/) and InsightFix.md.
+[`error/`](../error/) and [InsightSetup.md §7](../InsightSetup.md#7-code-changes-and-known-defects).

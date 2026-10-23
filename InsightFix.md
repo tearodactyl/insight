@@ -19,6 +19,7 @@ listed in the right-hand column where they exist.
 |---|---|---|---|
 | `bitcore-lib-zero` | `lib/transaction/transaction.js` | #1 diagnostic context | `error/transaction.js` |
 | `bitcore-node-zero` | `lib/services/bitcoind.js` | #1 rawtx door, #2 fd-leak/backoff | `error/bitcoind.js` |
+| `bitcore-node-zero` | `lib/scaffold/start.js` | non-zero exit on startup failure (§3) | `error/start.js` |
 | `insight-api-zero` | `lib/index.js` | #1 inv door | `error/index.js` |
 | `insight-api-zero` | `lib/addresses.js` | #3 OOM cap | `error/addresses.js` |
 | `insight-api-zero` | `lib/currency.js` | #4 TLS CA trust + price-feed JSON shape | `error/currency.js` |
@@ -33,34 +34,24 @@ listed in the right-hand column where they exist.
 | `insight-ui-zero` | `public/img/icons/favicon-16x16.png` | sized PNG favicon (new file) | `samples/img/icons/favicon-16x16.png` |
 | `insight-ui-zero` | `public/img/icons/favicon-32x32.png` | sized PNG favicon (new file) | `samples/img/icons/favicon-32x32.png` |
 
-The five backend files are source hardening in the API and node packages. The UI
+The six backend files are source hardening in the API and node packages. The UI
 entries are HTML/CSS/assets only — no `main.min.js` changes; see
 [InsightPort.md §6.3](InsightPort.md#63-did-horizens-changes-require-a-gruntbower-rebuild-yes--verified).
 
 ---
 
-**Source of truth for the crashes:** saved log tails of the `bitcore` process
-dying. The captures, with when each crash was observed:
-
-| Capture | Observed | Crash it documents |
-|---|---|---|
-| `rangeError.save` | 2022-09 | #1 tx-parser `RangeError` |
-| `start2.tail` | 2022-09 | #1 (recurrence) |
-| `start4.tail` | 2023-06 | #1 (recurrence) |
-| `start5.tail` | 2024-05 | #4 expired-cert price feed |
-| `start6.tail` | 2025-06 | #3 JS-heap OOM |
-| `start11.tail` | 2026-06-20 | #2 EMFILE fd-leak |
+The signatures below are taken from the `bitcore` log at the time of each crash.
 
 ---
 
 ## 1. The four production crash signatures (summary)
 
-| # | Signature | First seen | Fatal? | Root cause | Fix (source file) |
-|---|---|---|---|---|---|
-| 1 | `RangeError: Index out of range` in tx parser | 2022-09 (recurs ×2 2022-09, 2023-06; absent 2024–2026) | Yes — kills process | Malformed/truncated tx buffer off the ZMQ `rawtx` topic makes `Transaction.fromBuffer` read past the end; the throw is uncaught in the event handler. **Two doors** (inv path + rawtx path). | `insight-api-zero/lib/index.js`, `bitcore-node-zero/lib/services/bitcoind.js`, `bitcore-lib-zero/lib/transaction/transaction.js` |
-| 2 | `Error: EMFILE: too many open files` | 2026-06-20 | Yes | Stale datadir lock → ~5 s restart loop leaks ZMQ sockets/fds until `ulimit -n`. `startRetryCount: 60` made it worse. | Two-fold: root cause removed by running in connect mode (zerod owned by systemd, no respawn loop); fd-leak + backoff hardened in `bitcore-node-zero/lib/services/bitcoind.js` |
-| 3 | `FATAL ERROR: ... JS heap out of memory` (abort + core) | 2025-06 | Yes | One Express `response.send()` builds a ~163 MB string (163144806 bytes, `response.js:107`) — oversized unpaginated API response — past the ~1.4 GB Node-8 heap. | `insight-api-zero/lib/addresses.js` (caps 100k/100k, 50 MB ceiling) |
-| 4 | `Error: certificate has expired` | 2024-05 (repeats ~10 min) | No — kept serving | Outbound price-feed TLS fails under Node 8.17's stale bundled CA roots. | `insight-api-zero/lib/currency.js` |
+| # | Signature | First seen | Fatal? | Root cause |
+|---|---|---|---|---|
+| 1 | `RangeError: Index out of range` in tx parser | 2022-09 (recurs ×2 2022-09, 2023-06; absent 2024–2026) | Yes — kills process | Malformed/truncated tx buffer off the ZMQ `rawtx` topic makes `Transaction.fromBuffer` read past the end; the throw is uncaught in the event handler. **Two doors** (inv path + rawtx path). |
+| 2 | `Error: EMFILE: too many open files` | 2026-06-20 | Yes | Stale datadir lock → ~5 s restart loop leaks ZMQ sockets/fds until `ulimit -n`. `startRetryCount: 60` made it worse. |
+| 3 | `FATAL ERROR: ... JS heap out of memory` (abort + core) | 2025-06 | Yes | One Express `response.send()` builds a ~163 MB string (163144806 bytes, `response.js:107`) — oversized unpaginated API response — past the ~1.4 GB Node-8 heap. |
+| 4 | `Error: certificate has expired` | 2024-05 (repeats ~10 min) | No — kept serving | Outbound price-feed TLS fails under Node 8.17's stale bundled CA roots. |
 
 The Node-8 / OpenSSL-1.0.2 constraint behind #4 (and the upgrade wall) is documented
 in [InsightPort.md](InsightPort.md) §2. The lock-file mechanics behind #2 are in
@@ -73,30 +64,11 @@ the str4d Zcash Insight fork and now reads "zerod" — lives in §4a, not this t
 
 ## 2. The backend fixes (by source file)
 
-The hardening lives in five backend files across the Zero packages. Three of them
-(`index.js`, `bitcoind.js`, `transaction.js`) together close crash #1;
-`addresses.js` closes #3; `currency.js` closes #4. `bitcoind.js` additionally
-carries the #2 fd-leak/backoff work (consolidated in §3 below).
-
-| Source file | Closes |
-|---|---|
-| `insight-api-zero/lib/index.js` | #1 inv door |
-| `bitcore-node-zero/lib/services/bitcoind.js` | #1 rawtx door, #2 fd-leak/backoff |
-| `bitcore-lib-zero/lib/transaction/transaction.js` | #1 diagnostic context |
-| `insight-api-zero/lib/addresses.js` | #3 OOM |
-| `insight-api-zero/lib/currency.js` | #4 cert |
-
-The UI banner fix (§4a) is one template:
-
-| Source file | Closes |
-|---|---|
-| `insight-ui-zero/public/views/includes/connection.html` | §4a banner text + `translate` directive removal |
-
-The banner fix needs no catalog or bundle change — see §4a for why.
+Files per fix: the changed-file manifest above. The UI banner fix is in §4a.
 
 ### 2.1 Crash #1 — tx-parser `RangeError` (two doors)
 
-**Symptom.** From `rangeError.save` / `start2.tail` / `start4.tail`:
+**Symptom.**
 
 ```
 RangeError: Index out of range
@@ -123,8 +95,8 @@ logged and dropped instead of killing the process. **Crash #1 has two doors and
 both must be shut** — deploying only one leaves the other wide open:
 
 - **Door 1 — inv path** (`insight-api-zero/lib/index.js`): constants
-  `InsightAPI.MIN_TX_BYTES = 10` / `MAX_TX_BYTES = 2 MB` (`index.js:294`), guard +
-  try/catch in `transactionEventHandler` (`index.js:297-320`). Logger is reached as
+  `InsightAPI.MIN_TX_BYTES = 10` / `MAX_TX_BYTES = 2 MB`, guard +
+  try/catch in `transactionEventHandler`. Logger is reached as
   `this.node.log` (there is no top-level `log` in that file; inside the handler
   `this` is the InsightAPI instance):
 
@@ -149,8 +121,7 @@ both must be shut** — deploying only one leaves the other wide open:
   `_zmqTransactionHandler`). The originally-unguarded door — it parses every rawtx
   ZMQ frame via `tx.fromString(message)` with no size check and no try/catch, so the
   same `RangeError` kills the process independently of the inv fix. Mirrors door 1
-  (full detail in §3): frame-size guard at `bitcoind.js:662`, parse try/catch at
-  `bitcoind.js:674`.
+  (full detail in §3): frame-size guard and parse try/catch in `_zmqTransactionHandler`.
 
 - **Door 3 — diagnostic context** (`bitcore-lib-zero/lib/transaction/transaction.js`):
   re-throws the bare `RangeError` with context (buffer length + parsed version) so
@@ -164,7 +135,7 @@ local hardening, not a port from any sibling project.
 
 ### 2.2 Crash #3 — JS-heap OOM from an oversized response
 
-**Symptom.** From `start6.tail` (2025-06): `FATAL ERROR: ... JS heap out of memory`,
+**Symptom.** `FATAL ERROR: ... JS heap out of memory`,
 abort + core dump. One Express `response.send()` built a ~163 MB string
 (163144806 bytes, `response.js:107`) on a ~1.4 GB Node-8 heap. Culprit: an
 unpaginated API response — most likely `addr/:addr` returning the full `txList`
@@ -173,13 +144,12 @@ when `from`/`to` are omitted, or an unbounded `utxo`/`multiutxo` array.
 **Fix shape — bound the response before serializing.** In
 `insight-api-zero/lib/addresses.js`:
 
-- A `sendChecked(self, res, data)` helper (`addresses.js:28`) that
+- A `sendChecked(self, res, data)` helper that
   `JSON.stringify`s the body *inside try/catch* (a serialization throw becomes a
   handled error, not a crash), enforces `MAX_RESPONSE_BYTES = 50 MB`
-  (`addresses.js:22`) → `413 jsonp` when exceeded (`addresses.js:38-39`),
+  → `413 jsonp` when exceeded,
   then sends. A clean `413` instead of allocating hundreds of MB and aborting.
-  Applied to `show`, `utxo`, `multiutxo`, `multitxs`
-  (`addresses.js:68,191,209,262`).
+  Applied to `show`, `utxo`, `multiutxo`, `multitxs`.
 
   ```js
   // addresses.js — sendChecked (shape)
@@ -193,18 +163,17 @@ when `from`/`to` are omitted, or an unbounded `utxo`/`multiutxo` array.
   ```
 
 - The address summary's txid list is capped at `MAX_TXIDS = 100000`
-  (`addresses.js:23,111-114`) with `txAppearancesTruncated` /
-  `txAppearancesLimit` flags (`addresses.js:130-132`) so callers know to page;
+  with `txAppearancesTruncated` /
+  `txAppearancesLimit` flags so callers know to page;
   utxo arrays are rejected with a `413` past `MAX_UTXOS = 100000`
-  (`addresses.js:24,186-190,204-208`).
+ .
 
-**Cap values.** The count caps sit at `100000`/`100000`, raised from an earlier
-`10000`/`50000` after live measurement (the higher cap serves the common-large
-"whale" class whole — see sizing, below). `MAX_RESPONSE_BYTES`
-(50 MB) is the real OOM guard and is unchanged; the count caps are a cheap early-out
+**Cap values.** The count caps sit at `100000`/`100000`, which serves the
+common-large "whale" class whole (sizing, below). `MAX_RESPONSE_BYTES`
+(50 MB) is the real OOM guard; the count caps are a cheap early-out
 so we never even build arrays we already know are too big.
 
-| Constant | Value (deployed) | Role |
+| Constant | Value | Role |
 |---|---|---|
 | `MAX_RESPONSE_BYTES` | 50 MB | Hard OOM backstop. Serialize, measure, `413` if body > 50 MB. Catches any response by serialized size regardless of element count. |
 | `MAX_TXIDS` | 100,000 | Truncate the summary txid list; set `txAppearancesTruncated` + `txAppearancesLimit`. |
@@ -213,7 +182,7 @@ so we never even build arrays we already know are too big.
 **Sizing — what the real worst case looks like.** A small set of **high-volume
 addresses** appear in a slice of nearly every block's coinbase, so their
 tx-appearance and UTXO counts dwarf any ordinary address and define the worst-case
-load for `/utxo`. Measured against the deployed caps:
+load for `/utxo`. Measured against the caps:
 
 | Class | txAppearances | UTXOs | `/utxo` result |
 |---|---:|---:|---|
@@ -233,9 +202,7 @@ confirmations) is **≈ 260–280 B** — the empirical unit rate. Two anchors h
   (200). That back-solves to 20.7 MB ÷ ~80k ≈ **273 B/UTXO**, squarely in the
   260–280 B band.
 - *Calculated:* at the `MAX_UTXOS = 100,000` cap, 100k × 260–280 B ≈ **26–38 MB** — the
-  full range, still under the 50 MB ceiling with margin. (The `addresses.js` source
-  comment currently rounds the calibration body to "~30 MB" and cites only the 38 MB
-  top of the range; the measured figure is 20.7 MB.)
+  full range, still under the 50 MB ceiling with margin.
 
 So 100k is the largest count cap that *cannot* breach the byte ceiling even at the
 280 B upper bound, while still serving the common-large whale class whole. By
@@ -254,7 +221,7 @@ cliff without removing it; use it alongside, never instead of, the size guard.
 
 ### 2.3 Crash #4 — expired-certificate price feed
 
-**Symptom.** From `start5.tail` (2024-05): `Error: certificate has expired`,
+**Symptom.** `Error: certificate has expired`,
 repeating ~every 10 min. **Non-fatal** — the explorer keeps serving; only
 `currency.js`'s outbound CoinGecko fetch fails. The remote certs are valid; Node
 8.17's *bundled* CA roots are too stale to validate them (AddTrust External CA Root
@@ -265,9 +232,9 @@ expired 2020-05-30), so TLS is rejected locally.
 
 - **CA trust (the actual handshake fix):** load the OS CA bundle once at module
   load from `CA_CANDIDATES` (`/etc/ssl/certs/ca-certificates.crt`,
-  `/etc/pki/tls/certs/ca-bundle.crt`) into `SYSTEM_CA` (`currency.js:32`),
+  `/etc/pki/tls/certs/ca-bundle.crt`) into `SYSTEM_CA`,
   and pass it as `ca` on each request via `requestOpts(url)`
-  (`currency.js:45-46`). Falls back to Node's default trust if absent.
+ . Falls back to Node's default trust if absent.
   `rejectUnauthorized` is **left on** — this fixes verification, it does not
   disable it.
 
@@ -314,14 +281,12 @@ the two are independent — see [InsightPort.md](InsightPort.md) §2.
 
 `bitcore-node-zero/lib/services/bitcoind.js` carries five changes that together
 close the crash-#1 rawtx door (§2.1 door 2), the crash-#2 EMFILE fd-leak, and
-replace the flat retry loop with capped exponential backoff — three signatures at
-the orchestrator layer in one file. (Line numbers below use the short basename
-`bitcoind.js`.)
+are meant to replace the flat retry loop with capped exponential backoff (defective,
+see Reasoning) — three signatures at the orchestrator layer in one file.
 
 ### The five changes
 
-**1. New constants** (`bitcoind.js:80` and neighbours, with the other
-`Bitcoin.DEFAULT_*`):
+**1. New constants**, with the other `Bitcoin.DEFAULT_*`:
 
 ```js
 Bitcoin.DEFAULT_START_RETRY_INTERVAL = 5000;   // base backoff: 5s, doubled each attempt
@@ -331,8 +296,7 @@ Bitcoin.MIN_TX_BYTES = 10;                     // reject rawtx ZMQ frames smalle
 Bitcoin.MAX_TX_BYTES = 2 * 1024 * 1024;        // ...or larger than 2 MB, before parsing
 ```
 
-**2. `_zmqTransactionHandler` — size guard + try/catch** (the crash-#1 rawtx door),
-`bitcoind.js:644-676`. Replaces the bare
+**2. `_zmqTransactionHandler` — size guard + try/catch** (the crash-#1 rawtx door). Replaces the bare
 `var tx = bitcore.Transaction(); tx.fromString(message);`:
 
 ```js
@@ -351,7 +315,7 @@ try {
 }
 ```
 
-**3. Two helpers — doubling backoff + unified retry**, `bitcoind.js:753-783`:
+**3. Two helpers — doubling backoff (defective, see below) + unified retry**:
 
 ```js
 Bitcoin.prototype._retryInterval = function(retryCount) {
@@ -375,8 +339,7 @@ Bitcoin.prototype._retryLoadTip = function(node, callback) {
 };
 ```
 
-**4. `_initZmqSubSocket` — fd-leak guard** (the EMFILE root cause),
-`bitcoind.js:786`+, before `node.zmqSubSocket = zmq.socket('sub')`:
+**4. `_initZmqSubSocket` — fd-leak guard** (the EMFILE root cause), before `node.zmqSubSocket = zmq.socket('sub')`:
 
 ```js
 if (node.zmqSubSocket) {
@@ -385,8 +348,7 @@ if (node.zmqSubSocket) {
 }
 ```
 
-**5. `_spawnChildProcess` and `_connectProcess` both call `_retryLoadTip`**
-(`bitcoind.js:970`, `bitcoind.js:1009`). The two inline
+**5. `_spawnChildProcess` and `_connectProcess` both call `_retryLoadTip`.** The two inline
 `async.retry({times, interval: self.startRetryInterval}, ...)` blocks are removed;
 the RPC client is hoisted out, each site calls
 `self._retryLoadTip(node, function(err, stopped) { ... })`. `_connectProcess` keeps
@@ -404,20 +366,24 @@ the RPC client is hoisted out, each site calls
   `node.zmqSubSocket` without closing the previous socket; under spawn-mode
   respawns the orphaned sub-socket fds accumulated until `EMFILE`. zerod is the ZMQ
   **PUB** and has nothing to close. Change 4 closes the stale socket before
-  re-creating it. After the connect-mode cutover this path is dormant (no
-  respawns), but the fix is correct and cheap, so it stays.
-- **Live retry was fixed `5 s × 60`, not doubling** — five flat minutes of
-  identical hammering, and `startRetryCount: 60` made the spawn-mode EMFILE spiral
-  worse. Replaced with capped exponential backoff via a simple left-shift
-  (`5, 10, 20, 40, 80, 160, 160, …` s, 10 attempts ≈ 13 min), a hard `log.error`
-  and give-up at the end instead of silently looping.
-- **No `bitcore.service` change needed.** The unit already has `Restart=on-failure`,
-  `RestartSec=10`, `StartLimitIntervalSec=300`, `StartLimitBurst=5` (in `[Unit]`
-  for systemd 237). The ~13-min in-process backoff means a zerod-unavailable
-  situation is handled inside the process and never trips the 5-per-300s limit; the
-  unit only enters `failed` on a genuine fast crash-loop. Cascading restarts flow
-  via `PartOf=zerod.service`. (Unit details: [InsightBlock.md §4.2](InsightBlock.md#42-systemd-model)
-  + `config/bitcore.service`.)
+  re-creating it. In connect mode this path does not run (no respawns), but the fix
+  is correct and cheap, so it stays.
+- **Intended backoff.** The old retry was a flat `5 s × 60`, and `startRetryCount: 60`
+  made the spawn-mode EMFILE spiral worse. The intent of changes 1, 3 and 5 is a
+  capped doubling delay (`5, 10, 20, 40, 80, 160, 160, …` s, 10 attempts ≈ 13 min),
+  then one `log.error` and give-up.
+- **Defect: the backoff never took effect.** `_retryLoadTip` passes a *function* as
+  `async.retry`'s `interval`. Only async ≥ 2 accepts that; the installed async 1.5.2
+  runs `parseInt` on it, gets NaN, and uses 0 ms. All 10 attempts run back to back
+  (about 25 ms in total), so the 13-minute budget is effectively zero. Reproduced
+  with `config/exit1test/` (closed RPC port, `startRetryInterval: 100`): 2 attempts
+  in 14 ms. Open fix: replace the `async.retry` call with a `setTimeout` loop that
+  uses `_retryInterval`.
+- **Exit status on giving up.** The design assumed that giving up meant a non-zero
+  exit, but upstream `lib/scaffold/start.js` called `cleanShutdown` with exit 0, so a
+  supervisor saw a clean stop and did not restart. `cleanShutdown` now takes an exit
+  code, and the startup-failure path passes 1; signal and normal stops still exit 0.
+  Unit settings: [InsightBlock.md §3.1](InsightBlock.md#31-units).
 
 ---
 
@@ -427,9 +393,8 @@ Crash #2's *mechanism* is spawn-mode: bitcore owning zerod's lifecycle. A stale
 datadir lock ("Cannot obtain a lock... probably already running") makes each `zerod`
 spawn fail; the fixed-interval respawn loop (outside `async.retry`, so
 `startRetryCount: 60` never bounded it) plus the `_initZmqSubSocket` fd-leak turn
-one failure into fd exhaustion. The failure mode: zerod left running detached
-(PPID 1) while bitcore is down — a bitcore restart then tries to launch a *second*
-zerod against the datadir, collides on the lock, and spirals into EMFILE.
+one failure into fd exhaustion. The operational hazards of spawn mode are in
+[InsightBlock.md §5.6](InsightBlock.md#56-rollback-to-spawn-mode).
 
 **In connect mode this root cause is gone:** systemd runs zerod, bitcore only
 connects to its RPC + ZMQ, so there is no respawn loop, no spawn-time fd-leak path,
@@ -441,9 +406,8 @@ The `bitcore-node-zero/lib/services/bitcoind.js` fd-leak + backoff fixes (§3) a
 this signature: the architectural change removes the trigger; the code change makes
 the path safe even if it is ever exercised again.
 
-The systemd unit coupling (`Requires`/`After`/`PartOf`), lock-file mechanics, and
-crash-recovery runbook are in [InsightBlock.md §5](InsightBlock.md#5-recovery), with unit files in
-`config/`. They are operations, not crash mitigations, so they live there.
+Unit coupling and failure scenarios: [InsightBlock.md §3](InsightBlock.md#3-supervision-and-failure-handling).
+Locks and recovery: [InsightBlock.md §5](InsightBlock.md#5-recovery).
 
 ---
 
@@ -521,19 +485,8 @@ then hard-reload the browser.
   TTL expires. This is the layer that most often masks a deploy.
 - **Browser.** Force a cache-bypassing reload of the page so the browser re-fetches
   the asset instead of serving its own cached copy. In Chrome: **Ctrl+Shift+R** on
-  Windows, **Ctrl+Shift+R** on Linux, **Cmd+Shift+R** on macOS. (DevTools open →
+  Windows and Linux, **Cmd+Shift+R** on macOS. (DevTools open →
   right-click reload → "Empty Cache and Hard Reload" is the exhaustive variant.)
-
----
-
-## 5. Deploy / rollback (pointer)
-
-Deploying these fixes (the supported path: update the explorer packages and
-revalidate) is [InsightBlock.md §5.7](InsightBlock.md#57-deploying-updated-explorer-packages).
-The graceful-shutdown rules (**never `kill -9` zerod** — always `zero-cli ... stop`,
-since SIGKILL forces a multi-hour dirty-shutdown reindex; **never `rm` a lock** —
-fd-locks are kernel-owned), the backup convention, and the rollback path live in
-[InsightBlock.md §5](InsightBlock.md#5-recovery).
 
 ---
 
@@ -543,17 +496,13 @@ Each fix has a cheap health check. Run these from the host; the service runs as
 `bitcore.service` under systemd in **connect** mode. (Set the journal window to your
 deploy date or a recent span, e.g. `--since '-7d'`.)
 
-**Service health (covers #1, #2, #3 — any of them kills or restarts the process).**
+**Crashes #1–#3 (any of them kills the process).** Service state and restart
+count: [InsightBlock.md §4.3](InsightBlock.md#43-health-check). The signatures:
 
 ```sh
-systemctl status bitcore.service --no-pager        # active, NRestarts low/stable
-systemctl show bitcore.service -p NRestarts         # 0 since deploy = no crash-loop
 journalctl -u bitcore.service --since '<deploy-date>' \
   | grep -Ei 'heap|OOM|RangeError|EMFILE|FATAL'     # expect: nothing
 ```
-
-A clean `NRestarts=0` since the deploy is the headline signal: it means none of
-crashes #1/#2/#3 have fired.
 
 **Crash #1 (bad-frame doors).** The fix logs-and-drops instead of crashing. A bad
 frame appears as a `warn`, not a process death:
@@ -591,10 +540,6 @@ The front-page price ticker showing a live USD/BTC value is the user-visible pro
 force the banner, footer language switch for fall-through, and the served template
 check at the `/insight/` prefix.
 
-**`node --check` runtime caveat.** Any `node --check` of a staged file must run
-under the **service's** v8.17.0, not a bare `node` (which may resolve to a different
-version depending on shell/PATH). Use the explicit nvm path to the v8.17.0 binary.
-
 ---
 
 ## 7. Known issue — residual `zcashd` strings in `bitcoind.js`
@@ -617,7 +562,7 @@ reads `pidPath` to find and `SIGINT` a zerod that a prior spawn left orphaned in
 datadir, before launching a new one. It targets `zcashd.pid`, but the Zero daemon
 writes `zerod.pid`, so the read hits `ENOENT` and the function treats it as "no orphan,
 continue" — silently failing to reap a genuinely orphaned zerod, the path to the #2
-EMFILE/datadir-lock failure. It is spawn-mode-only, so the live **connect** deployment
+EMFILE/datadir-lock failure. It is spawn-mode-only, so a **connect**-mode install
 never executes it; but spawn is a supported deployment choice, so for a spawn-mode
 install this is an active bug, not dormant. Fix is a one-line retarget:
 

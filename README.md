@@ -10,33 +10,14 @@ pointer, not this runbook.
 
 ## Introduction
 
-The explorer is one Node process (`bitcore`) fronting one Zero full node (`zerod`),
-behind nginx. Four coupled npm packages make up the explorer —
-`bitcore-lib-zero`, `bitcore-node-zero`, `insight-api-zero`, `insight-ui-zero`.
-`bitcore-node-zero` is the orchestrator and runs as the process named `bitcore`; it
-loads the API, the AngularJS UI, and the `bitcoind` service that talks to `zerod`
-over RPC and ZMQ.
-
-```
-client ──TLS──> nginx :443 ──cleartext──> bitcore :3001 ──RPC :23811──> zerod
-                                                          └──ZMQ :28332──┘
-```
-
-The Zero packages are a rename-fork of str4d's Zcash Insight; `zerod` is a
-Zcash/bitcoin-derived full node and the authoritative data layer. The stack runs on
-Node v8.17.0 (the last 8.x, EOL 2019-12-31) against a dependency tree frozen circa
-2021. The operating posture is to maintain and harden the stack in place rather than
-upgrade the runtime; the details and the reasoning are in
-[InsightBlock.md](InsightBlock.md).
+The explorer is one Node process (`bitcore`, the `bitcore-node-zero` orchestrator
+with the Insight API and UI) fronting one Zero full node (`zerod`), behind nginx.
+The packages are a rename-fork of str4d's Zcash Insight, run on Node v8.17.0 against
+a dependency tree frozen circa 2021; the posture is to maintain and harden the stack
+in place rather than upgrade the runtime.
 
 This documentation assumes an expert reader: a senior Linux administrator and
-software engineer. It covers running the explorer, the crashes seen in production
-and their fixes, the fork's lineage and version walls, and host maintenance.
-
-Backend crash hardening and the UI zerod connection banner are documented in
-[InsightFix.md](InsightFix.md). UI reference files under [`samples/`](samples/) and
-backend reference files under [`error/`](error/) are described in the documentation
-map below.
+software engineer.
 
 ## Project status
 
@@ -50,42 +31,33 @@ map below.
 
 ## Documentation map
 
-The maintained documentation set is this `README.md`, the `Insight*.md` references,
-and three artifact directories.
-
 | Document / path | Holds |
 |---|---|
-| [README.md](README.md) | This overview, documentation map, role-based entry points |
-| [InsightBlock.md](InsightBlock.md) | Operations reference: **`zero.conf`** (**section 2.2**), install, launch, recovery, systemd, nginx |
-| [InsightFix.md](InsightFix.md) | Production crash signatures, mitigations, deployed hardening, monitoring |
-| [InsightPort.md](InsightPort.md) | Fork lineage, versions, upgrade walls, build-toolchain survey |
-| [`config/`](config/) | Example configuration for the host environment that serves the explorer (`zerod`, `bitcore`, nginx, journald, and related units) |
-| [`error/`](error/) | Reference copies of modified backend `.js` files (and selected UI templates where noted in InsightFix) |
-| [`samples/`](samples/) | Reference copies of modified UI files: HTML, CSS, and images under `insight-ui-zero/public/` |
+| [README.md](README.md) | This overview and entry points |
+| [InsightSetup.md](InsightSetup.md) | The reference: architecture, packages and lineage, configuration, supervision and failure design, install, operation, recovery, nginx, the code changes and known defects, developer notes, integrator API, UI bundle |
+| [`config/`](config/) | Sample configuration for the host that serves the explorer (`zerod`, `bitcore`, nginx, journald) |
+| [`error/`](error/) | Reference copies of modified backend files, and corrected package READMEs |
+| [`samples/`](samples/) | Reference copies of modified UI files under `insight-ui-zero/public/` |
 
-Package source for the four explorer repos lives in separate `zerocurrencycoin/*-zero`
-repositories. Nested clones may exist in a maintainer checkout but are not part of this
-documentation tree.
+Package source lives in the separate `zerocurrencycoin/*-zero` repositories.
 
 ## Start here, by role
 
 **Administrator** — running `zerod` and `bitcore` on the host.
 
-- Install from scratch: [InsightBlock.md §4.0](InsightBlock.md#40-installing-from-scratch)
-- Day-to-day operation (launch, control, reboot): [InsightBlock.md §4](InsightBlock.md#4-operations)
-- Recovery (crashes, locks, hangs, rollback, disk-full): [InsightBlock.md §5](InsightBlock.md#5-recovery)
-- The connect-vs-spawn model and the systemd coupling: [InsightBlock.md §3](InsightBlock.md#3-operating-modes--connect-vs-spawn)
-- Crash signatures and their fixes: [InsightFix.md](InsightFix.md)
-- Example host configuration: [`config/`](config/)
+- Install from scratch: [InsightSetup §4.1](InsightSetup.md#41-installing-from-scratch)
+- Operation (control, health check, updates, static deploys): [§4](InsightSetup.md#4-operations)
+- Supervision, failure scenarios, monitoring: [§3](InsightSetup.md#3-supervision-and-failure-handling)
+- Recovery (crashes, locks, warmup, hangs, disk, rollback): [§5](InsightSetup.md#5-recovery)
+- **Never `npm install`/`ci` in the app directory** — live patches: [§4.5](InsightSetup.md#45-package-updates-and-live-patches)
 
 **Developer** — working on the explorer code.
 
-- Developer internals (ZMQ multiplexing, connect/spawn in code, the tip loader, crash catalog): [InsightBlock.md Appendix A](InsightBlock.md#appendix-a--developer-internals)
-- Deployed fixes and the crash analysis: [InsightFix.md](InsightFix.md) and [`error/`](error/)
-- UI reference files: [`samples/README.md`](samples/README.md)
-- Fork lineage, versions, and upgrade walls: [InsightPort.md](InsightPort.md)
+- Code changes, crash signatures, known defects: [§7](InsightSetup.md#7-code-changes-and-known-defects) and [`error/`](error/)
+- Developer notes (ZMQ, connect/spawn, reconnection): [Appendix A](InsightSetup.md#appendix-a--developer-notes)
+- UI bundle and what needs a rebuild: [Appendix C](InsightSetup.md#appendix-c--ui-bundle-what-needs-a-rebuild); UI files: [`samples/README.md`](samples/README.md)
+- Packages, lineage, runtime constraints: [§1.2–1.3](InsightSetup.md#12-packages-and-lineage)
 
 **Integrator** — building an app or wallet against the explorer API.
 
-- The route prefix and why it is `/insight-api-zero`: [InsightBlock.md Appendix B](InsightBlock.md#appendix-b--integrator-api)
-- Endpoints: [InsightBlock.md Appendix B.2](InsightBlock.md#b2-endpoints)
+- Route prefix and endpoints: [Appendix B](InsightSetup.md#appendix-b--integrator-api)

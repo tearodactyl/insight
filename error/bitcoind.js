@@ -74,9 +74,8 @@ Bitcoin.DEFAULT_SPAWN_RESTART_TIME = 5000;
 Bitcoin.DEFAULT_SPAWN_STOP_TIME = 10000;
 Bitcoin.DEFAULT_TRY_ALL_INTERVAL = 1000;
 Bitcoin.DEFAULT_REINDEX_INTERVAL = 10000;
-Bitcoin.DEFAULT_START_RETRY_INTERVAL = 5000;   // base backoff: 5s, doubled each attempt
-Bitcoin.DEFAULT_START_RETRY_COUNT = 10;        // was 60; with doubling, 10 tries spans ~13 min
-Bitcoin.MAX_START_RETRY_INTERVAL = 160000;     // cap each backoff at 160s (5,10,20,40,80,160,160,...)
+Bitcoin.DEFAULT_START_RETRY_INTERVAL = 10000;  // flat delay between tip-load attempts
+Bitcoin.DEFAULT_START_RETRY_COUNT = 180;       // 180 x 10s = 30 min before giving up
 Bitcoin.MIN_TX_BYTES = 10;                     // reject rawtx ZMQ frames smaller than this
 Bitcoin.MAX_TX_BYTES = 2 * 1024 * 1024;        // ...or larger than 2 MB, before parsing
 Bitcoin.DEFAULT_TIP_UPDATE_INTERVAL = 15000;
@@ -221,7 +220,6 @@ Bitcoin.prototype.getPublishEvents = function() {
 
 Bitcoin.prototype.subscribe = function(name, emitter) {
   this.subscriptions[name].push(emitter);
-  log.info(emitter.remoteAddress, 'subscribe:', 'bitcoind/' + name, 'total:', this.subscriptions[name].length);
 };
 
 Bitcoin.prototype.unsubscribe = function(name, emitter) {
@@ -229,7 +227,6 @@ Bitcoin.prototype.unsubscribe = function(name, emitter) {
   if (index > -1) {
     this.subscriptions[name].splice(index, 1);
   }
-  log.info(emitter.remoteAddress, 'unsubscribe:', 'bitcoind/' + name, 'total:', this.subscriptions[name].length);
 };
 
 Bitcoin.prototype.subscribeAddress = function(emitter, addresses) {
@@ -253,7 +250,6 @@ Bitcoin.prototype.subscribeAddress = function(emitter, addresses) {
     }
   }
 
-  log.info(emitter.remoteAddress, 'subscribe:', 'bitcoind/addresstxid', 'total:', _.size(this.subscriptions.address));
 };
 
 Bitcoin.prototype.unsubscribeAddress = function(emitter, addresses) {
@@ -279,7 +275,6 @@ Bitcoin.prototype.unsubscribeAddress = function(emitter, addresses) {
     }
   }
 
-  log.info(emitter.remoteAddress, 'unsubscribe:', 'bitcoind/addresstxid', 'total:', _.size(this.subscriptions.address));
 };
 
 /**
@@ -298,7 +293,6 @@ Bitcoin.prototype.unsubscribeAddressAll = function(emitter) {
       delete this.subscriptions.address[hashHex];
     }
   }
-  log.info(emitter.remoteAddress, 'unsubscribe:', 'bitcoind/addresstxid', 'total:', _.size(this.subscriptions.address));
 };
 
 Bitcoin.prototype._getDefaultConfig = function() {
@@ -747,40 +741,40 @@ Bitcoin.prototype._subscribeZmqEvents = function(node) {
   });
 };
 
-// Doubling backoff for connect/tip-load retries. async.retry passes the 1-based
-// retry count; we double the base interval each attempt and cap it so late
-// attempts don't wait absurdly long. No Math.pow needed -- a left shift doubles.
-Bitcoin.prototype._retryInterval = function(retryCount) {
-  var ms = this.startRetryInterval * (1 << (retryCount - 1));
-  return Math.min(ms, Bitcoin.MAX_START_RETRY_INTERVAL);
-};
-
 // Single retry policy shared by both spawn mode (_spawnChildProcess) and connect
-// mode (_connectProcess) so the two cannot drift. Retries _loadTipFromNode with
-// the doubling backoff above, honoring an in-flight stop. The `stopped` flag is
+// mode (_connectProcess) so the two cannot drift. Retries _loadTipFromNode at a
+// flat interval, honoring an in-flight stop. The `stopped` flag is
 // reported back to the caller via the callback's second arg.
+// A setTimeout loop rather than async.retry, so a stop is noticed between attempts.
 Bitcoin.prototype._retryLoadTip = function(node, callback) {
   var self = this;
-  var stopped = false;
-  async.retry({
-    times: self.startRetryCount,
-    interval: self._retryInterval.bind(self)
-  }, function(done) {
+  var attempt = 0;
+  function tryLoad() {
     if (self.node.stopping) {
-      stopped = true;
-      return done();
+      return callback(null, true);
     }
-    self._loadTipFromNode(node, done);
-  }, function(err) {
-    if (err) {
-      // Give up: surface a single clear error so it lands in the journal before
-      // the process unwinds. systemd (Restart=on-failure) relaunches the unit
-      // after RestartSec, which re-enters this retry loop from the start.
-      log.error('Failed to load tip from zerod after ' + self.startRetryCount +
-        ' attempts, giving up: ' + (err.message || err));
-    }
-    callback(err, stopped);
-  });
+    attempt++;
+    self._loadTipFromNode(node, function(err) {
+      if (!err) {
+        return callback(null, false);
+      }
+      if (attempt >= self.startRetryCount) {
+        // Give up with one clear error; the caller exits non-zero and the
+        // supervisor restarts the unit.
+        log.error('Failed to load tip from zerod after ' + attempt +
+          ' attempts, giving up: ' + (err.message || err));
+        return callback(err, false);
+      }
+      var delay = self.startRetryInterval;
+      // first failure, then about once a minute
+      if (attempt === 1 || attempt % Math.max(1, Math.round(60000 / delay)) === 0) {
+        log.warn('Tip load attempt ' + attempt + '/' + self.startRetryCount +
+          ' failed, retrying every ' + (delay / 1000) + 's: ' + (err.message || err));
+      }
+      setTimeout(tryLoad, delay);
+    });
+  }
+  tryLoad();
 };
 
 Bitcoin.prototype._initZmqSubSocket = function(node, zmqUrl) {
@@ -852,10 +846,8 @@ Bitcoin.prototype._checkReindex = function(node, callback) {
 Bitcoin.prototype._loadTipFromNode = function(node, callback) {
   var self = this;
   node.client.getBestBlockHash(function(err, response) {
-    if (err && err.code === -28) {
-      log.warn(err.message);
-      return callback(self._wrapRPCError(err));
-    } else if (err) {
+    if (err) {
+      // -28 (warming up) included; _retryLoadTip does the logging
       return callback(self._wrapRPCError(err));
     }
     node.client.getBlock(response.result, function(err, response) {

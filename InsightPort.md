@@ -1,6 +1,6 @@
 # InsightPort — Lineage, Ecosystem Status, Component Versions & Porting
 
-**Zero stack status:** The four `zerocurrencycoin/*-zero` repos are maintained for Zero mainnet. Public explorer: [insight.zeromachine.io](https://insight.zeromachine.io/). See **section 3.1**.
+**Zero stack status:** The four `zerocurrencycoin/*-zero` repos are maintained for Zero mainnet. Public explorer: [insight.zeromachine.io](https://insight.zeromachine.io/).
 
 This document covers **where the code came from, what state the in-family Insight
 ecosystem is in, what versions run in production, and what is worth porting in**.
@@ -15,38 +15,25 @@ The explorer is a **bitcore-node** stack assembled from `zerocurrencycoin`
 `node_modules`. Four are direct deps in `mynode/package.json`; the fifth
 (`bitcore-message-zero`) is a transitive dep of `insight-api-zero`. All five
 are installed straight from GitHub (`_from: github:zerocurrencycoin/...`),
-each pinned to a specific commit.
+each pinned to a specific commit; read the installed commit from `_from` in the
+package's `package.json`.
 
-| Package (node_modules) | Version | Direct? | Role | Pinned commit |
-|---|---|---|---|---|
-| **bitcore-node-zero** | 3.1.2 | direct | Main node/orchestrator; spawns `zerod`, loads services. Runs as the `bitcore` process | `acb3b1d` |
-| **insight-api-zero** | 0.4.3 | direct | REST API (blocks, txs, addresses, charts, price) | `dec6b29` |
-| **insight-ui-zero** | 0.4.0 | direct | Web frontend (explorer UI), port 3001 | `7a38590` |
-| **bitcore-lib-zero** | 0.13.19 | direct | Shared lib — address/tx/block parsing primitives | `b7f125d` |
-| **bitcore-message-zero** | 1.0.2 | transitive (via insight-api-zero) | Message sign/verify helper for Zero keys | `929c1c2` |
+| Package (node_modules) | Version | Direct? | Role |
+|---|---|---|---|
+| **bitcore-node-zero** | 3.1.2 | direct | Main node/orchestrator; connects to (or spawns) `zerod`, loads services. Runs as the `bitcore` process |
+| **insight-api-zero** | 0.4.3 | direct | REST API (blocks, txs, addresses, charts, price) |
+| **insight-ui-zero** | 0.4.0 | direct | Web frontend (explorer UI), port 3001 |
+| **bitcore-lib-zero** | 0.13.19 | direct | Shared lib — address/tx/block parsing primitives |
+| **bitcore-message-zero** | 1.0.2 | transitive (via insight-api-zero) | Message sign/verify helper for Zero keys |
 
 All five live under `/home/ubuntu/zero/mynode/node_modules/<name>/` — this is
-the **deployed/running** code and the actual edit target for the fixes
-(distinct from the local working-copy clones).
+the **deployed/running** code and the actual edit target for the fixes.
 `bitcore-message-zero` is not in any crash path; the crash-relevant code is in
 `bitcore-lib-zero` (parser), `bitcore-node-zero` (spawn/ZMQ), and
 `insight-api-zero` (handler/API).
 
 Supporting repos in the org: **bitcore-build-zero** (build tooling),
 **bitcoind-rpc** (RPC client to `zerod`).
-
-### Cloned locally
-The four direct-dep repos are cloned into the local working copy:
-```
-bitcore-node-zero/  insight-api-zero/  insight-ui-zero/  bitcore-lib-zero/
-```
-Each has an `upstream` remote added pointing at `ProphetAlgorithms/<repo>.git`.
-The transitive `bitcore-message-zero` is not cloned locally (it exists only in
-the deployed install); clone `zerocurrencycoin/bitcore-message-zero` if it needs
-review.
-
-The in-family sibling stacks (Pirate, TENT, Horizen) are surveyed below as porting
-sources; their local clones live under `ecosystem/`.
 
 ### `package.json` (mynode) dependencies
 ```json
@@ -70,13 +57,11 @@ is. Other sections reference it rather than restating versions.
 | Component | Version | Notes |
 |---|---|---|
 | Node (nvm) | **v8.17.0** | last 8.x; EOL 2019-12-31; the running runtime |
-| Node (system) | v8.10.0 | `/usr/bin/node`; unused |
 | npm | 6.13.4 | pairs with the nvm Node 8.17.0 |
 | OS | Ubuntu 18.04.4 LTS (bionic) | |
-| Kernel | Linux 4.15.0-76-generic x86_64 | |
-| systemd | 237 | v237 unit gotchas: [InsightBlock.md §4.2](InsightBlock.md#42-systemd-model) |
+| systemd | 237 | v237 unit gotchas: [InsightBlock.md §3.1](InsightBlock.md#31-units) |
 | nginx | 1.14.0 | TLS terminator / reverse proxy |
-| zerod identity | version 3030106, subversion `/Ambrym:3.3.1-beta7(bitcore)/`, protocol 170009 (Sapling) | |
+| zerod | 4.0.x; check with `zero-cli getnetworkinfo` (`version`, `subversion`) | release cadence is independent of the explorer |
 
 ### 2.2 Libraries & build tools (deployed pin → upgrade target)
 
@@ -131,15 +116,7 @@ str4d/*-zcash  →  …  →  ProphetAlgorithms/*  →  zerocurrencycoin/*  (wha
 - All forks default to branch `master`.
 
 ### Divergence from upstream
-`zerocurrencycoin` (local) vs `ProphetAlgorithms/master`:
-
-| Repo | Behind | Ahead | Local HEAD | Upstream HEAD |
-|---|---|---|---|---|
-| bitcore-node-zero | **49** | 16 | `acb3b1d7` 2020-08-09 "fix zero.conf" | `fb503ecc` 2021-05-05 |
-| insight-api-zero  | **34** | 33 | `dec6b29` 2020-07-16 "update readme" | `d28efeb` 2021-05-05 |
-| insight-ui-zero   | **53** | 10 | `7a38590` 2020-07-15 "revert" | `48cea90` 2021-05-07 |
-| bitcore-lib-zero  | **22** | 8  | `b7f125d` 2020-07-15 "remove reserved" | `c72c9fe` 2021-05-05 |
-
+`zerocurrencycoin` and `ProphetAlgorithms/master` have each moved since the fork.
 **Both directions matter** — the forks have *diverged*, not merely fallen behind.
 A blind merge would **regress** Zero-specific features.
 
@@ -153,7 +130,7 @@ A blind merge would **regress** Zero-specific features.
   (`spenddescription.js`, `outputdescription.js`, `jsdescription.js`).
 
 ### What ZERO has that upstream lacks (would be lost in a naive merge)
-From `zerocurrencycoin` ahead-commits (esp. insight-api, 33 ahead):
+From `zerocurrencycoin` ahead-commits (mostly insight-api):
 - **CoinGecko** price feed (`update currency.js to use coingecko`)
 - **`getsupply`** endpoint + **zeronode stats**
 - Sapling/Overwinter support commits, `getSaplingBlocks`, `getsaplingwitness`, `finalsaplingroot`
@@ -162,32 +139,7 @@ From `zerocurrencycoin` ahead-commits (esp. insight-api, 33 ahead):
 Caution: Upstream's `currency.js` rewrite **conflicts** with Zero's CoinGecko work — needs a
 manual 3-way reconcile, NOT a merge.
 
-### "Recent Prophet push" — explained
-`ProphetAlgorithms/bitcore-lib-zero` showed a **2026-02-22** `pushedAt`, looking freshly
-maintained. It is **not** human activity:
-```
-upstream/dependabot/npm_and_yarn/bn.js-5.2.3   2026-02-22  f6c216e  Bump bn.js from 2.0.4 to 5.2.3
-```
-- A **Dependabot** dependency-bump PR on a *side branch*. `master` is still frozen at 2021-05-05 (`c72c9fe`).
-- GitHub's `pushedAt` reflects the newest push across *all* branches → made a dead repo look alive.
-- The bump itself is isolated (bn.js 2.0.4 → 5.2.3) — see §2's version table for the upgrade target.
-
 **ProphetAlgorithms upstream:** all four `*-zero` repos on `master` are effectively frozen since **May 2021** (Dependabot side branches excepted).
-
-### 3.1 Zero org repos
-
-| Repo | Role |
-|------|------|
-| **insight-api-zero** | REST API |
-| **bitcore-lib-zero** | Tx/block parsing |
-| **bitcore-node-zero** | Orchestrator; RPC/ZMQ to `zerod` |
-| **insight-ui-zero** | Web UI |
-
-**Deployment:** [insight.zeromachine.io](https://insight.zeromachine.io/) — **mainnet** Zero Insight. Backend `zerod`: `-experimentalfeatures -insightexplorer`; `-reindex` on first index enable.
-
-**Production pin note:** Table in section **1** lists commits from the last surveyed `mynode` install. Reconcile after `npm install` from GitHub.
-
----
 
 ## 4. Parallel Zcash-family projects (comparative)
 
@@ -234,23 +186,10 @@ From the actual recent commit logs:
 
 Conclusion: Horizen is the best-engineered sibling and worth scanning for clean generic fixes in `bitcore-lib-zen`/`bitcore-node-zen` (parsing, spawn, networks), but its distinctive recent activity is ZEN-specific. Pirate remains the primary porting source.
 
-### 4.1 Open issues and pending PRs on our and Pirate's Insight repos
+### 4.1 Open issues and pending PRs
 
-Checked all four repos in each org. GitHub's `open_issues_count` counts issues and PRs together, so these are split out explicitly.
-
-Zero (zerocurrencycoin):
-
-- `bitcore-lib-zero`: 0 issues; 1 PR — #4 Dependabot "Bump bcoin 0.15.0 to 1.0.2 in /benchmark" (2020-09-10), stale.
-- `bitcore-node-zero`: 0 issues; 1 PR — #3 Dependabot "bump npm 2.15.12 to 6.14.6" (2020-07-16), stale.
-- `insight-api-zero`: 0 issues; 3 PRs — #12 "add Crypto 2 Mars" (2022-11-30) and #11 "add zero 2 mars pool" (2022-10-16), both mining-pool metadata from Sil3ntVip3r; #8 Dependabot "bump lodash 2.4.2 to 4.17.19" (2020-07-16).
-- `insight-ui-zero`: 2 issues, 0 PRs — #5 "We need help to run insight-ui-zero on 2 different servers" (2024-04-25, support request, looks like spam/help-desk noise) and #4 "Wrong transaction" (2023-07-10, one comment, a possible display/indexing bug worth a look).
-
-Pirate (PirateNetwork):
-
-- `bitcore-lib-pirate`, `bitcore-node-pirate`, `insight-api-pirate`: 0 open issues and 0 open PRs each.
-- `insight-ui-pirate`: 0 issues; 1 PR — #1 "ARRRmada provides new donation button" (2023-09-24), a UI/donation tweak.
-
-Summary: nothing security- or consensus-relevant is sitting unmerged in either org. Zero's open PRs are two stale Dependabot bumps plus two mining-pool config adds; the only substantive item is the `insight-ui-zero` "Wrong transaction" issue (#4), which is worth investigating as a real display/indexing symptom. Pirate is essentially clean — the only open item is a cosmetic donation-button PR. So there is no upstream patch queue to harvest from issues/PRs; the value in Pirate is in its merged commit history (tx v5, Sapling handling), not in anything pending.
+Nothing security- or consensus-relevant was found unmerged in the Zero or Pirate
+Insight repos; the value in Pirate is its merged history (tx v5, Sapling handling).
 
 ### 4.2 Visual / UX improvements to pick up
 
@@ -315,7 +254,7 @@ Note: shielded transactions intentionally hide sender/recipient/amount, so no UI
 What another project or upstream carries that Zero does not — i.e. a different, newer,
 or missing implementation worth evaluating. Items Zero already carries identically are
 not listed; the point of the evaluation is the divergence. Paths and commits were
-verified against the local Zero clones and sibling commit histories on 2026-06-20/21.
+verified against the Zero and sibling commit histories.
 
 - **bn.js (upstream has a fix Zero lacks).** Zero's `bitcore-lib-zero` pins `bn.js =2.0.4`; upstream `5.2.3` carries a fix Zero's pin predates. A 2.x→5.x jump has API breaks — not drop-in; track it as its own test-gated change, not bundled with the crash deploy. Validation approach and rationale: §2 version table.
 - **Horizen (evaluated, nothing portable).** `bitcore-lib-zen`/`bitcore-node-zen` untouched since 2022; the 2024 commits are all `insight-*-zen` ZEN sidechain/pool config (`zendoo`/certificate/sidechain-specific). The one generic-looking item, `bitcore-lib-zen` `453dc40` "Fixed circular dependency" (2021), is N/A to Zero (Zero never had the `Block↔BlockHeader` cycle). Reviewed and closed — no portable change.
@@ -326,9 +265,7 @@ verified against the local Zero clones and sibling commit histories on 2026-06-2
 
 ## 6. Ecosystem build toolchain & Node-pinning status
 
-Verified 2026-06-23 against the local clones under
-`$INSIGHT/ecosystem/{Pirate,TENT,Zen}/` (where `INSIGHT` is the local Insight repo
-root) — the full
+Verified against the full
 four/five-repo Insight stacks for Pirate (ARRR), TENT (TENT/SnowGem), and Horizen
 (ZEN). The takeaway: **no sibling has modernized the toolchain, and none pins
 Node.** Porting buys chain logic, not a build-system or runtime upgrade — this
@@ -370,7 +307,7 @@ across Zero and all three siblings.
 | README Node prose | Every `bitcore-node-*` README carries the same **stale** 2016 text: *"Prerequisites: Node.js v0.10, v0.12 or v4."* None updated it to the Node-8 reality they actually run on. |
 
 So there is no pinning discipline to copy and no sibling that documents a
-known-good Node version. Our own [InsightBlock.md §4.0](InsightBlock.md#40-installing-from-scratch)
+known-good Node version. Our own [InsightBlock.md §4.1](InsightBlock.md#41-installing-from-scratch)
 ("Node runtime: `nvm install 8.17.0`") is the **only** authoritative Node-version
 statement in the whole family — the siblings leave it implicit.
 
@@ -378,8 +315,7 @@ statement in the whole family — the siblings leave it implicit.
 
 Question raised: were Horizen's recent `insight-ui-zen` changes source-level
 (needing the grunt/bower toolchain to take effect) or only template/HTML edits?
-Answer from the commit history (`ecosystem/Zen/insight-ui-zen`, HEAD `df08994`
-2023-02-09): **they ran grunt, and committed its output.** Horizen's workflow:
+Answer from the `insight-ui-zen` commit history (HEAD `df08994`, 2023-02-09): **they ran grunt, and committed its output.** Horizen's workflow:
 
 1. Edit source — `public/src/js/controllers/*.js`, `public/src/css/common.css`, `po/*.po`.
 2. Run `grunt compile` — regenerating the served bundle: `public/js/{angularjs-all,main,vendors}.min.js`, `public/css/main.min.css`, `public/src/js/translations.js`.
@@ -530,7 +466,7 @@ A fresh `insight-ui-zero` clone is not build-ready. Before `grunt compile`:
 
 | Step | Why |
 |---|---|
-| **Node.js v8.17.0** | Last 8.x; only supported runtime for this dependency tree (InsightBlock.md §4.0). Modern Node (e.g. v25) fails on native/gyp deps; Apple Silicon needs Docker or an x86/Node-8 environment. |
+| **Node.js v8.17.0** | Last 8.x; only supported runtime for this dependency tree (InsightBlock.md §4.1). Modern Node (e.g. v25) fails on native/gyp deps; Apple Silicon needs Docker or an x86/Node-8 environment. |
 | **`npm install`** | Installs grunt, concat/minify plugins, and other devDependencies into `node_modules/` (absent in a bare clone). |
 | **`bower install`** | Populates `public/lib/` with vendored Angular, Bootstrap, etc. A sparse clone may only have `zeroclipboard`; grunt cannot build `vendors.min.js` without the full bower tree. |
 | **`grunt compile`** | Regenerates `public/js/{angularjs-all,main,vendors}.min.js`, `public/css/main.min.css`, and `public/src/js/translations.js`. Default `grunt` also watches; one-shot build uses `grunt compile`. |
@@ -568,9 +504,8 @@ modern Node. Two viable build environments:
 1. **Host-side (HOST) — path of least resistance.** The live host already has the
    full source tree plus a working nvm **Node 8.17.0** — it *is* the documented,
    known-good build environment. Run `npm install && bower install && grunt
-   compile` there under that Node. Subject to the standing rule: **no host write
-   without explicit go-ahead**, and the user controls service stop/start.
-2. **Off-host (local Mac) — Docker `node:8.17.0`.** The official prebuilt image
+   compile` there under that Node, in a copy rather than the served tree.
+2. **Off-host workstation — Docker `node:8.17.0`.** The official prebuilt image
    avoids compiling Node 8 on ARM. `docker run -v $PWD:/app -w /app node:8.17.0
    sh -c 'npm install && bower install --allow-root && grunt compile'`. Robust
    because it sidesteps both the ARM/Node-8 native-build failure and the missing

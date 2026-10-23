@@ -9,6 +9,9 @@
     "web"
   ],
   "servicesConfig": {
+    "web": {
+      "jsonRequestLimit": "200kb"
+    },
     "bitcoind": {
       "connect": [
         {

@@ -1,0 +1,19 @@
+{
+  "network": "livenet",
+  "port": 3999,
+  "services": ["bitcoind"],
+  "servicesConfig": {
+    "bitcoind": {
+      "startRetryCount": 2,
+      "startRetryInterval": 100,
+      "connect": [{
+        "rpchost": "127.0.0.1",
+        "rpcport": 1,
+        "rpcuser": "x",
+        "rpcpassword": "x",
+        "zmqpubrawtx": "tcp://127.0.0.1:2",
+        "zmqpubhashblock": "tcp://127.0.0.1:2"
+      }]
+    }
+  }
+}

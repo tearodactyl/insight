@@ -3,12 +3,10 @@
 # (stock nginx.conf does `include /etc/nginx/sites-enabled/*;`). conf.d/ is empty.
 #
 # TLS terminates here; nginx reverse-proxies cleartext to bitcore on :3001.
-# <IP> = the host's public IP; proxy target http://<IP>:3001/ = bitcore HTTP port.
+# Proxy target 127.0.0.1:3001 = bitcore HTTP port.
 # Certs are Certbot-managed under /etc/letsencrypt/live/.
 #
-# Only the explorer path is shown. The live file also carries redirect-only
-# vhosts (trimmed here): wallet., zdrop. (proxy-redirect); apex zeromachine.io /
-# zerocurrency.io 301 -> zero.directory; zight. test vhost.
+# Only the explorer server blocks are shown.
 #
 # 18.04 note: NO proxy_read_timeout / proxy_buffering / client_max_body_size
 # overrides — defaults apply. proxy_read_timeout 60s matches keepalive_timeout 60
@@ -16,25 +14,34 @@
 # call hits the 60s ceiling.
 # After editing: sudo nginx -t  &&  sudo systemctl reload nginx
 
+# Behind Cloudflare, $remote_addr is the Cloudflare edge; keep the visitor address as
+# the last field. bitcore logs only failed requests, so this is the one access log.
+log_format insight_cf '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" "$http_cf_connecting_ip"';
+
 # HTTP :80 — insight.zeromachine.io / insight.zerocurrency.io
 server {
     server_name insight.zeromachine.io insight.zerocurrency.io;
     listen 80; listen [::]:80;
     location = / { return 301 https://insight.zeromachine.io/insight; }
-    location /   { proxy_pass http://<IP>:3001/; }
+    location /   { proxy_pass http://127.0.0.1:3001/; }
 }
 
 # HTTPS :443 — insight.zeromachine.io / insight.zerocurrency.io  (Certbot)
 server {
     server_name insight.zeromachine.io insight.zerocurrency.io;
     keepalive_timeout 60;
+    access_log /var/log/nginx/nginx_insight443.log insight_cf;
     listen [::]:443 ssl; listen 443 ssl;
     ssl_certificate     /etc/letsencrypt/live/insight.zeromachine.io/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/insight.zeromachine.io/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+    # robots.txt is answered for every agent, so user-agent blocks belong inside
+    # `location /`, where a blocked crawler can still read that it is excluded.
+    location = /robots.txt {
+        default_type text/plain;
+        return 200 "User-agent: *\nDisallow: /insight-api-zero/\nDisallow: /socket.io/\nCrawl-delay: 10\n";
+    }
     location = / { return 301 https://insight.zeromachine.io/insight; }
-    location /   { proxy_pass http://<IP>:3001/; }
+    location /   { proxy_pass http://127.0.0.1:3001/; }
 }
-
-# explorer.zeromachine.io / explorer.zerocurrency.io — same proxy, :80 + :443
