@@ -1,5 +1,8 @@
 # Zero (ZER) Insight Block Explorer — Operations Reference
 
+> **Superseded by [InsightSetup.md](InsightSetup.md)**, the current reference; this
+> earlier version is kept for history and is no longer updated beyond corrections.
+
 > **Audience:** admins and developers of the Zero Insight explorer (bitcore, nginx,
 > host lifecycle). zerod internals and flag semantics: `ZeroStruct.md` in the Zero
 > node repository.
@@ -69,7 +72,7 @@ sudo ss -ltnp | grep -E ':(23801|23811|28332|3001|80|443)\b'
 |---|---|---|---|
 | zerod binaries | `~/zero/BIN/{zerod,zero-cli,zero-tx}` — hand-placed, apt never touches them | ubuntu | restart zerod |
 | Node runtime | `~/.nvm/versions/node/v8.17.0/bin/node` (§2.2) | ubuntu | — |
-| datadir | `~/.zero/` — `zero.conf`, `zerod.pid`, `.lock`, `chainstate/`, `blocks/`, `blocks/index/`, `debug.log` | ubuntu, dirs 700, `zero.conf` 600 | restart zerod |
+| datadir | `~/.zero/` — `zero.conf`, `zerod.pid`, `.lock`, `chainstate/`, `blocks/`, `blocks/index/`, `debug.log` | ubuntu, dir 750, `zero.conf` 640; zerod's own files 600, its subdirs 700 | restart zerod |
 | bitcore app | `~/zero/mynode/` — `bitcore-node.json`, `node_modules/`, `bitcore_start.sh`, `bitcore-node.json.spawn.bak` | ubuntu | restart bitcore |
 | units | `/etc/systemd/system/{zerod,bitcore}.service` | root, 644 | `sudo systemctl daemon-reload` |
 | nginx vhost | `/etc/nginx/sites-available/default` (enabled by symlink) | root | `sudo nginx -t && sudo systemctl reload nginx` |
@@ -257,7 +260,7 @@ Error lines in the journal reach nobody unless something forwards them. There ar
 three layers, each catching what the others cannot:
 
 1. **External HTTP check (off host).** A hosted uptime service polls
-   `https://insight.zeromachine.io/insight-api-zero/sync` every 1–5 min, expects
+   `https://explorer.example.com/insight-api-zero/sync` every 1–5 min, expects
    `"status":"finished"`, and emails on failure. It is the only layer that sees rows
    2 and 8 — host, network, nginx, TLS, Cloudflare. It needs no host change.
 2. **Health timer (on host).** A systemd timer runs a oneshot script every 2–5 min.
@@ -304,7 +307,7 @@ units belong under version control next to [`config/`](config/).
 1. **Node:** nvm, `nvm install 8.17.0`, `nvm alias default 8.17.0` (npm 6.13.4).
    Shell setup in §2.2.
 2. **zerod:** place the binaries in `~/zero/BIN` per Zero's own docs. Write
-   `~/.zero/zero.conf` from §2.3, mode 600.
+   `~/.zero/zero.conf` from §2.3, mode 640.
 3. **bitcore app:** `bitcore-node create mynode`, then install the four packages into
    `~/zero/mynode/node_modules/` (`bitcore-lib-zero`, `bitcore-node-zero`,
    `insight-api-zero`, `insight-ui-zero`). Commits and pins: InsightPort.md §1.
@@ -534,8 +537,26 @@ a requirement. Any proxy to `127.0.0.1:3001` that keeps the `/insight` and
 
 ```sh
 sudo nginx -t && sudo systemctl reload nginx
-curl -sI https://insight.zeromachine.io/insight/ | head -1
+curl -sI https://explorer.example.com/insight/ | head -1
 ```
+
+Certificate renewal. nginx may serve several Certbot lineages, the explorer's and
+those of other sites on the host. Cloudflare in Full (strict) mode answers 526 when
+the origin certificate has expired. Certbot renews on its timer, but nginx keeps
+serving the old certificate until it is reloaded, so a renewal that is never loaded
+takes the names down once the old certificate expires. Each lineage therefore needs
+a deploy hook:
+
+```bash
+sudo certbot certificates                       # lineage names and expiry dates
+sudo certbot reconfigure --cert-name <name> --deploy-hook "systemctl reload nginx"
+sudo certbot renew --dry-run
+```
+
+On certbot older than 2.3, put an executable script running `systemctl reload
+nginx` in `/etc/letsencrypt/renewal-hooks/deploy/` instead; it applies to every
+lineage. Without the hook, reload nginx by hand after each renewal, before the
+old certificate expires.
 
 ---
 
@@ -590,6 +611,6 @@ change the UI's expected prefix to match; changing only one side breaks the UI.
 ### B.2 Endpoints
 
 ```sh
-curl https://insight.zeromachine.io/insight-api-zero/sync               # {status, syncPercentage, height}
-curl https://insight.zeromachine.io/insight-api-zero/status?q=getInfo
+curl https://explorer.example.com/insight-api-zero/sync               # {status, syncPercentage, height}
+curl https://explorer.example.com/insight-api-zero/status?q=getInfo
 ```

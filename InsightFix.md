@@ -522,7 +522,7 @@ mega-address with a clean `413`, not an abort (substitute a known mega-address):
 
 ```sh
 curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' \
-  https://insight.zeromachine.io/insight-api-zero/addr/<MEGA_ADDR>/utxo
+  https://explorer.example.com/insight-api-zero/addr/<MEGA_ADDR>/utxo
 # expect 413 on an ~800k-UTXO mega-address; the ~80k-UTXO address returns 200 ~20.7 MB
 ```
 

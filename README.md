@@ -23,7 +23,7 @@ software engineer.
 
 | Item | Status |
 |------|--------|
-| **Public explorer** | [https://insight.zeromachine.io/](https://insight.zeromachine.io/) — **mainnet** Zero Insight |
+| **Public explorer** | Zero mainnet Insight; host names are not part of this repository |
 | **Stack repos** | `insight-ui-zero`, `insight-api-zero`, `bitcore-lib-zero`, `bitcore-node-zero` |
 | **Node backend** | `zerod` with `-experimentalfeatures`, `-insightexplorer`, `-txindex`; `-reindex` on first index enable |
 | **Indexer scope** | Transparent **t-address** search via daemon addressindex RPCs; shielded z-addrs not indexed chain-wide |

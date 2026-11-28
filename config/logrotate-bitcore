@@ -1,6 +1,6 @@
 # /etc/logrotate.d/bitcore
 # ONLY needed if a downstream tool must parse a flat start.out file. The
-# preferred path is journald (StandardOutput=journal + capped journald.conf),
+# preferred path is journald (StandardOutput=journal + the capped journald drop-in),
 # which gives per-boot separation, rotation, compression and a disk cap with no
 # moving parts. Keep this rule only if you retain the plain-file log.
 #

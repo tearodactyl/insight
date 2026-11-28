@@ -4,7 +4,8 @@
 #
 # TLS terminates here; nginx reverse-proxies cleartext to bitcore on :3001.
 # Proxy target 127.0.0.1:3001 = bitcore HTTP port.
-# Certs are Certbot-managed under /etc/letsencrypt/live/.
+# Certs: Cloudflare Origin CA, or Let's Encrypt by webroot under /etc/letsencrypt/live/
+# (InsightSetup.md 6.1). explorer.example.com / .net stand for the explorer's names.
 #
 # Only the explorer server blocks are shown.
 #
@@ -18,30 +19,48 @@
 # the last field. bitcore logs only failed requests, so this is the one access log.
 log_format insight_cf '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" "$http_cf_connecting_ip"';
 
-# HTTP :80 — insight.zeromachine.io / insight.zerocurrency.io
+# HTTP :80 — explorer.example.com / explorer.example.net
 server {
-    server_name insight.zeromachine.io insight.zerocurrency.io;
+    server_name explorer.example.com explorer.example.net;
+    access_log /var/log/nginx/nginx_insight80.log;
     listen 80; listen [::]:80;
-    location = / { return 301 https://insight.zeromachine.io/insight; }
-    location /   { proxy_pass http://127.0.0.1:3001/; }
+    # ACME HTTP-01 for the webroot certificates (InsightSetup.md 6.1), before any redirect
+    location /.well-known/acme-challenge/ { root /var/www/certbot-webroot; }
+    # Cloudflare's Flexible SSL mode reaches the origin over HTTP whatever the browser
+    # used, so an unconditional redirect here loops through Cloudflare. CF-Visitor
+    # carries the browser's scheme: redirect only requests that really were http.
+    location = / {
+        if ($http_cf_visitor !~ '{"scheme":"https"}') { return 301 https://$host$request_uri; }
+        return 301 https://explorer.example.com/insight;
+    }
+    location / {
+        if ($http_cf_visitor !~ '{"scheme":"https"}') { return 301 https://$host$request_uri; }
+        proxy_pass http://127.0.0.1:3001/;
+    }
 }
 
-# HTTPS :443 — insight.zeromachine.io / insight.zerocurrency.io  (Certbot)
+# HTTPS :443 — explorer.example.com / explorer.example.net  (Certbot)
 server {
-    server_name insight.zeromachine.io insight.zerocurrency.io;
+    server_name explorer.example.com explorer.example.net;
     keepalive_timeout 60;
     access_log /var/log/nginx/nginx_insight443.log insight_cf;
     listen [::]:443 ssl; listen 443 ssl;
-    ssl_certificate     /etc/letsencrypt/live/insight.zeromachine.io/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/insight.zeromachine.io/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/explorer.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/explorer.example.com/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+    # ACME HTTP-01 for the webroot certificates (InsightSetup.md 6.1), before any redirect
+    location /.well-known/acme-challenge/ { root /var/www/certbot-webroot; }
     # robots.txt is answered for every agent, so user-agent blocks belong inside
     # `location /`, where a blocked crawler can still read that it is excluded.
     location = /robots.txt {
         default_type text/plain;
-        return 200 "User-agent: *\nDisallow: /insight-api-zero/\nDisallow: /socket.io/\nCrawl-delay: 10\n";
+        return 200 "User-agent: *\nDisallow: /insight-api-zero/\nDisallow: /socket.io/\nCrawl-delay: 10\n\nUser-agent: Reflectionbot\nDisallow: /\n";
     }
-    location = / { return 301 https://insight.zeromachine.io/insight; }
-    location /   { proxy_pass http://127.0.0.1:3001/; }
+    location = / { return 301 https://explorer.example.com/insight; }
+    location / {
+        # crawlers that ignored robots.txt and flooded the API and socket.io
+        if ($http_user_agent ~* "Applebot|Reflectionbot") { return 403; }
+        proxy_pass http://127.0.0.1:3001/;
+    }
 }

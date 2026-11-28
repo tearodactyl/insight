@@ -1,6 +1,6 @@
 # InsightPort — Lineage, Ecosystem Status, Component Versions & Porting
 
-**Zero stack status:** The four `zerocurrencycoin/*-zero` repos are maintained for Zero mainnet. Public explorer: [insight.zeromachine.io](https://insight.zeromachine.io/).
+**Zero stack status:** The four `zerocurrencycoin/*-zero` repos are maintained for Zero mainnet.
 
 This document covers **where the code came from, what state the in-family Insight
 ecosystem is in, what versions run in production, and what is worth porting in**.
@@ -157,7 +157,7 @@ Org links the GitHub organization home; Insight repos names the specific repos (
 
 | Project (coin) | Org | Insight repos / stack | Stack | Status (verified) |
 |---|---|---|---|---|
-| Zero (ZER) — ours | [zerocurrencycoin](https://github.com/orgs/zerocurrencycoin/repositories) | `bitcore-lib-zero`, `bitcore-node-zero`, `insight-api-zero`, `insight-ui-zero` | Insight fork | **Active**; mainnet [insight.zeromachine.io](https://insight.zeromachine.io/) |
+| Zero (ZER) — ours | [zerocurrencycoin](https://github.com/orgs/zerocurrencycoin/repositories) | `bitcore-lib-zero`, `bitcore-node-zero`, `insight-api-zero`, `insight-ui-zero` | Insight fork | **Active**; mainnet explorer in service |
 | upstream of ours | [ProphetAlgorithms](https://github.com/ProphetAlgorithms) | same four `*-zero` repos | Insight fork | Master frozen May 2021; only a Dependabot side-branch since |
 | Zclassic (ZCL) — our ancestor | [z-classic](https://github.com/z-classic) | `bitcore-lib-zclassic`, `bitcore-node-zclassic`, `insight-api-zclassic`, `insight-ui-zclassic` | Insight fork | Dead since Feb 2018 (pre-Sapling) |
 | Pirate Chain (ARRR) | [PirateNetwork](https://github.com/PirateNetwork) | `bitcore-lib-pirate`, `bitcore-node-pirate`, `insight-api-pirate`, `insight-ui-pirate` | Insight fork | Active; api 2024-10 commit is real tx-parsing work (tx v5) |

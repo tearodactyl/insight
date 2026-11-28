@@ -46,7 +46,7 @@ systemctl show -p MainPID --value bitcore                   # bitcore PID (see �
 | Purpose | Process | Port | Bind | Set in |
 |---|---|---|---|---|
 | P2P | zerod | 23801 | all | `port=` zero.conf |
-| RPC | zerod | 23811 | `127.0.0.1` (follows `rpcallowip=127.0.0.1`) | `rpcport=` zero.conf |
+| RPC | zerod | 23811 | `127.0.0.1` (`rpcbind=127.0.0.1`) | `rpcport=` zero.conf |
 | ZMQ rawtx + hashblock | zerod | 28332 | `127.0.0.1` | `zmqpub*=` zero.conf |
 | Insight HTTP | bitcore | 3001 | all (no bind option) — must be filtered | `port` bitcore-node.json |
 | HTTP / HTTPS | nginx | 80 / 443 | all | nginx vhost |
@@ -158,14 +158,20 @@ Porting from sibling projects does not help here: they pin the same libraries.
 
 | Item | Path | Owner, mode | After editing |
 |---|---|---|---|
-| zerod binaries | `~/zero/BIN/{zerod,zero-cli,zero-tx}` — hand-placed, apt never touches them | ubuntu | restart zerod |
+| zerod binaries | `~/zero/BIN/{zerod,zero-cli,zero-tx}` — hand-placed, apt never touches them | ubuntu, dir 750, binaries 750 | restart zerod |
 | Node runtime | `~/.nvm/versions/node/v8.17.0/bin/node` (§2.2) | ubuntu | — |
-| datadir | `~/.zero/` — `zero.conf`, `zerod.pid`, `.lock`, `chainstate/`, `blocks/`, `blocks/index/`, `debug.log` | ubuntu, dirs 700, `zero.conf` 600 | restart zerod |
-| bitcore app | `~/zero/mynode/` — `bitcore-node.json`, `node_modules/`, `bitcore_start.sh`, `bitcore-node.json.spawn.bak` | ubuntu | restart bitcore |
+| datadir | `~/.zero/` — `zero.conf`, `zerod.pid`, `.lock`, `chainstate/`, `blocks/`, `blocks/index/`, `debug.log` | ubuntu, dir 750, `zero.conf` 640; zerod's own files 600, its subdirs 700 | restart zerod |
+| bitcore app | `~/zero/mynode/` — `bitcore-node.json`, `node_modules/`, `bitcore_start.sh`, `bitcore-node.json.spawn.bak` | ubuntu, dir 750, `bitcore-node.json` and `.spawn.bak` 640 (RPC password), `bitcore_start.sh` 750 | restart bitcore |
 | units | `/etc/systemd/system/{zerod,bitcore}.service` | root, 644 | `sudo systemctl daemon-reload` |
 | nginx vhost | `/etc/nginx/sites-available/default` (enabled by symlink) | root | `sudo nginx -t && sudo systemctl reload nginx` |
-| journald | `/etc/systemd/journald.conf` | root | `sudo systemctl restart systemd-journald` |
+| journald | drop-in `/etc/systemd/journald.conf.d/50-insight.conf`; `/etc/systemd/journald.conf` stays stock | root, 644 | `sudo systemctl restart systemd-journald` |
 | TLS | `/etc/letsencrypt/live/**` (Certbot) | root, keys 600 | — |
+
+**Modes.** Everything of the explorer under `/home/ubuntu` follows one rule:
+directories 750, files 640, scripts and binaries 750. Files zerod creates itself
+(600, subdirectories 700) are stricter and stay as they are. The repository checkouts
+that describe the host follow the same rule. Check with
+`find ~/.zero ~/zero/mynode -maxdepth 1 -perm /o=rwx` (prints nothing when correct).
 
 Both daemons run as `ubuntu` (`User=` in the units), never root: the explorer parses
 untrusted network data. They are *system* units in `/etc/systemd/system/` — user units
@@ -211,7 +217,8 @@ the unit passes them on the command line.
 | `insightexplorer` | `1` | address, spent and timestamp indexes plus explorer RPCs (do not add separate `addressindex`/`spentindex`/`timestampindex`) |
 | `txindex` | `1` | arbitrary tx lookup |
 | `server` | `1` | JSON-RPC |
-| `rpcallowip` | `127.0.0.1` | confine RPC to loopback |
+| `rpcallowip` | `127.0.0.1` | accept RPC calls only from loopback; refuses them after the connection, it does not close the port |
+| `rpcbind` | `127.0.0.1` | listen on loopback only; without it RPC listens on every interface |
 | `rpcport` / `port` | `23811` / `23801` | §1.1 |
 | `rpcuser` / `rpcpassword` | secret | must match bitcore-node.json |
 | `zmqpubrawtx` / `zmqpubhashblock` | `tcp://127.0.0.1:28332` | bitcore's event feed |
@@ -221,9 +228,43 @@ the unit passes them on the command line.
 | Key | Value | Notes |
 |---|---|---|
 | `rpcworkqueue` | `1024` | default 16 gives "work queue depth exceeded" 500s under API bursts |
-| `dbcache` | `800` (4 GiB host) – `2048` (8 GiB) | MiB; sizing in `ZeroStruct.md` §4.3 |
+| `dbcache` | unset on a 4 GiB host (default 800); `2048` on 8 GiB | MiB, total of three caches; split below; sizing in `ZeroStruct.md` §4.3 |
 | `uacomment` | `bitcore` | optional |
 | `showmetrics` | `0` | no console screen on servers |
+
+**dbcache split.** `-dbcache` is one total, in MiB, default `nDefaultDbCache = 800`
+(`src/txdb.h`; bounds 4 to 16384). It is a fixed default, not derived from RAM; 800
+happens to suit a 4 GiB host. `src/init.cpp` divides it:
+
+| Part | Rule | 800 (default) | 2048 |
+|---|---|---|---|
+| block index database | `insightexplorer=1`: ¾ of the total (otherwise ⅛) | 600 | 1536 |
+| chain state database | of the rest, `min(rest/2, rest/4 + 8)` | 58 | 136 |
+| in-memory UTXO set | what remains | 142 | 376 |
+
+zerod logs the split at start (`Cache configuration:` in `debug.log`). The total is
+the cache ceiling, not zerod's resident size, which also holds the block index,
+mempool and wallet, beside bitcore's own memory. On a 4 GiB host leave it unset: more
+cache only adds swapping. On an 8 GiB host 2048 shortens a reindex or initial sync,
+mostly through the larger block-index share the explorer indexes need.
+
+**ZMQ.** zerod offers four publishers, each `-zmqpub<topic>=<address>`:
+
+| Option | Publishes | Explorer |
+|---|---|---|
+| `zmqpubrawtx` | each new mempool or block transaction, raw | **required** |
+| `zmqpubhashblock` | the hash of each new tip block | **required** |
+| `zmqpubhashtx` | transaction hashes | not used; leave unset |
+| `zmqpubrawblock` | whole raw blocks | not used; leave unset |
+
+bitcore refuses to start unless both required options are set and point at the same
+address (`bitcoind.js` checks this; one socket carries both topics, Appendix A.1).
+They are how new blocks and mempool transactions reach the API and the page's live
+updates; without them the explorer would only change on restart. ZMQ has no
+authentication, so the address must be loopback: `tcp://127.0.0.1:28332` in
+`zero.conf` and the same string in `bitcore-node.json` (§2.4). The two unused
+publishers would only add work with no subscriber. Check:
+`ss -tnp | grep 28332` shows one established bitcore–zerod pair.
 
 **Never in `zero.conf`:** `reindex=1` (it would rebuild on every start). Run
 `zerod -reindex` once, by hand, when first enabling the index flags on an existing
@@ -254,10 +295,14 @@ Sample: [`config/bitcore-node.json`](config/bitcore-node.json). Connect mode:
   form-encoded parser in insight-api `lib/index.js` carries the same `200kb` in code
   (§7.1).
 - Per-client limits go under `servicesConfig["insight-api-zero"].rateLimiterOptions`
-  (`limit`/`interval` for everyone, default 10,800 per 3 h; `whitelist`,
-  `blacklist` with their own `…Limit`/`…Interval`). The limiter counts fixed windows
-  per client address (`CF-Connecting-IP`, else `X-Forwarded-For`, else the socket),
-  and a listed client without its own limit gets 0, i.e. is refused.
+  (`limit`/`interval` for everyone; `whitelist`, `blacklist` with their own
+  `…Limit`/`…Interval`). The sample sets **600 per 10 min** (`limit: 600`,
+  `interval: 600000`): the same daily ceiling as the code default of 10,800 per 3 h,
+  but a burst is capped at 600 instead of 10,800. The limiter counts
+  fixed windows per client address (`CF-Connecting-IP`, else `X-Forwarded-For`,
+  else the socket), and a listed client without its own limit gets 0, i.e. is
+  refused. It refuses with 429 but still receives every request; stopping a client
+  that ignores 429 belongs in front of it (§6.2).
 
 ---
 
@@ -362,7 +407,7 @@ Error lines in the journal reach nobody unless something forwards them. There ar
 three layers, each catching what the others cannot:
 
 1. **External HTTP check (off host).** A hosted uptime service polls
-   `https://insight.zeromachine.io/insight-api-zero/sync` every 1–5 min, expects
+   `https://explorer.example.com/insight-api-zero/sync` every 1–5 min, expects
    `"status":"finished"`, and emails on failure. It is the only layer that sees rows
    2 and 8 — host, network, nginx, TLS, Cloudflare. It needs no host change.
 2. **Health timer (on host).** A systemd timer runs a oneshot script every 2–5 min.
@@ -409,18 +454,18 @@ units belong under version control next to [`config/`](config/).
 1. **Node:** nvm, `nvm install 8.17.0`, `nvm alias default 8.17.0` (npm 6.13.4).
    Shell setup in §2.2.
 2. **zerod:** place the binaries in `~/zero/BIN` per Zero's own docs. Write
-   `~/.zero/zero.conf` from §2.3, mode 600.
+   `~/.zero/zero.conf` from §2.3, mode 640.
 3. **bitcore app:** `bitcore-node create mynode`, then install the four packages into
    `~/zero/mynode/node_modules/` (`bitcore-lib-zero`, `bitcore-node-zero`,
    `insight-api-zero`, `insight-ui-zero`). Packages and pins: §1.2.
 4. **UI build:** `insight-ui-zero` ships as source. bower 1.2.8 and grunt 0.4.2 must
    run inside it before the UI renders (Appendix C).
-5. **bitcore-node.json:** copy the sample, fill in the RPC credentials (§2.4). Keep
-   a spawn variant as `bitcore-node.json.spawn.bak` (§5.6).
+5. **bitcore-node.json:** copy the sample, fill in the RPC credentials (§2.4), mode
+   640. Keep a spawn variant as `bitcore-node.json.spawn.bak` (§5.6), also 640.
 6. **Units and system config:** copy the units, then `sudo systemctl daemon-reload`.
    Enable and start zerod first: `sudo systemctl enable --now zerod`. On a new
    datadir, wait out the initial sync (§5.3), then
-   `sudo systemctl enable --now bitcore`. Install `journald.conf` (§5.5), the nginx
+   `sudo systemctl enable --now bitcore`. Install the journald drop-in (§5.5), the nginx
    vhost (§6) and monitoring (§3.5).
 7. **Verify:** §4.3.
 
@@ -467,12 +512,20 @@ systemctl show bitcore -p NRestarts          # stable between checks
 /home/ubuntu/zero/BIN/zerod -daemon -conf=/home/ubuntu/.zero/zero.conf \
     -datadir=/home/ubuntu/.zero -pid=/home/ubuntu/.zero/zerod.pid
 until zero-cli getbestblockhash >/dev/null 2>&1; do sleep 5; done    # wait out -28
-cd ~/zero/mynode && ./bitcore_start.sh > start.out 2>&1 &
+cd ~/zero/mynode && ./bitcore_start.sh
 ```
 
-`bitcore_start.sh` runs `node ./node_modules/bitcore-node-zero/bin/bitcore-node start`.
-`start.out` is the only log on this path; move an old one aside rather than
-overwrite it. bitcore rewrites its argv to `bitcore`, so `pgrep -f bitcore-node`
+`start.out` is the only log on this path. The sample
+[`config/bitcore_start.sh`](config/bitcore_start.sh) keeps it: if a non-empty
+`start.out` exists it is renamed `start_<YYYYMMDD-HHMMSS>.out`, then
+`bitcore-node start` runs in the background with stdout and stderr in a fresh
+`start.out`. Call it without a redirect: an outer `> start.out` would truncate the
+old log before the script could keep it. The original one-line script
+(`bitcore-node start` only) runs in the foreground and needs the redirect and the
+move done by hand:
+`[ -s start.out ] && mv start.out start_$(date +%Y%m%d-%H%M%S).out; ./bitcore_start.sh > start.out 2>&1 &`.
+Normal operation does not use this path: `bitcore.service` starts bitcore at boot
+and after a failure (§3.1). bitcore rewrites its argv to `bitcore`, so `pgrep -f bitcore-node`
 finds nothing. Use `systemctl show -p MainPID --value bitcore`, or the parent of a
 spawned zerod.
 
@@ -618,9 +671,29 @@ A hung process has not exited, so systemd does nothing (§3.3 row 7).
 
 ### 5.5 Disk and logs
 
-The journal is the only bitcore log. It is persistent (`/var/log/journal/`), and by
-default it may grow to 10 % of the filesystem. The intended caps are in
-[`config/journald.conf`](config/journald.conf): 1G total, 100M files, one month.
+The journal is the only bitcore log. It is persistent (`/var/log/journal/`). The
+caps are a drop-in, so a package upgrade of `journald.conf` never undoes them:
+[`config/journald.conf`](config/journald.conf), installed as
+`/etc/systemd/journald.conf.d/50-insight.conf`.
+
+| Key | systemd 237 default | Example: 126 GB root, 400 MB `/run` | Drop-in |
+|---|---|---|---|
+| `SystemMaxUse` | 10 % of the filesystem, at most 4G | 4G | `2G` |
+| `SystemKeepFree` | 15 % of the filesystem, at most 4G | 4G | `2G` |
+| `SystemMaxFileSize` | ⅛ of `SystemMaxUse`, at most 128M | 128M | unset: 128M |
+| `MaxRetentionSec` | 0, off | off | `30day` |
+| `RuntimeMaxUse` | 10 % of `/run`, at most 4G | about 40M | `100M` |
+
+journald honours whichever of `SystemMaxUse` and `SystemKeepFree` leaves more room on
+disk. `SystemMaxFileSize` sets the rotation step: retention and size limits delete
+whole archived files, so a file holds back its oldest entries until all of it is past
+the limit. At 40 MB a day, 128M files leave about three days of slack on the 30-day
+limit; 100M files would change it by hours. `RuntimeMaxUse` only
+applies while the journal is in `/run`, before `/var/log/journal` is writable.
+
+At tens of MB a day the 30-day limit acts first and the 2G cap is headroom for an
+outage, when bitcore's error stacks multiply the volume (§7.12). Raise `SystemMaxUse` before shortening the
+retention if a burst ever reaches the cap.
 
 ```sh
 df -h /; journalctl --disk-usage
@@ -634,7 +707,7 @@ its documentation).
 binary or `node_modules`.
 
 ```sh
-sudo journalctl --vacuum-size=1G; sudo journalctl --vacuum-time=1month   # after applying the caps
+sudo journalctl --vacuum-size=2G; sudo journalctl --vacuum-time=30day    # one-off, to the drop-in's caps
 : > ~/zero/mynode/start.out; rm -f ~/zero/mynode/start_*.out             # hand-launch log (§4.4); truncate, don't rm
 snap list --all | awk '/disabled/{print $1, $3}' | \
   while read n r; do sudo snap remove "$n" --revision="$r"; done      # retained old revisions only
@@ -663,8 +736,8 @@ Use it only as a last-resort rollback. `bitcore-node.json.spawn.bak` is the anch
 ```sh
 sudo systemctl disable --now bitcore zerod
 zero-cli stop 2>/dev/null; sleep 5
-cd ~/zero/mynode && cp bitcore-node.json.spawn.bak bitcore-node.json
-./bitcore_start.sh > start.out 2>&1 &
+cd ~/zero/mynode && cp -p bitcore-node.json.spawn.bak bitcore-node.json
+./bitcore_start.sh                                 # §4.4; the one-line variant needs the redirect
 ```
 
 The datadir is not modified. `enable --now` on both units reverses it (§4.1 step 6).
@@ -677,7 +750,7 @@ The sample vhost [`config/nginx-default`](config/nginx-default) is what we run, 
 a requirement. Any proxy to `127.0.0.1:3001` that keeps the `/insight` and
 `/insight-api-zero/` paths works.
 
-- TLS uses Certbot certificates under `/etc/letsencrypt/live/`.
+- TLS: §6.1.
 - `/` returns 301 to `/insight`; everything else goes by `proxy_pass` to
   `127.0.0.1:3001/`.
 - No proxy timeout, buffering or body-size overrides. The default
@@ -686,8 +759,132 @@ a requirement. Any proxy to `127.0.0.1:3001` that keeps the `/insight` and
 
 ```sh
 sudo nginx -t && sudo systemctl reload nginx
-curl -sI https://insight.zeromachine.io/insight/ | head -1
+curl -sI https://explorer.example.com/insight/ | head -1
 ```
+
+### 6.1 Origin certificates
+
+Cloudflare proxies every web name in **Full (strict)** mode: the edge accepts only an
+origin certificate that is valid and covers the requested name, and answers 526
+otherwise. An expired certificate, or a renewed one nginx has not loaded, takes the
+site down for visitors while the origin itself looks healthy.
+
+**New deployments: Cloudflare Origin CA.** One certificate from the Cloudflare
+dashboard (SSL/TLS → Origin Server) covering every name the origin serves, valid up
+to 15 years. Install the
+certificate and key as root, key mode 600, name them in the vhosts, and
+`nginx -t && systemctl reload nginx`. There is no renewal, no ACME challenge, no
+certbot and no reload hook. The certificate is trusted only by Cloudflare's edge,
+which is the design: the origin serves Cloudflare and nobody else (the host
+firewall allows 80/443 from Cloudflare's ranges only). Pair it with Authenticated
+Origin Pulls so the origin also accepts only Cloudflare's client certificate. A name
+switched to DNS-only (grey cloud) would then fail in browsers; keep every web name
+proxied.
+
+**Where Let's Encrypt is used: one method, webroot.**
+- Every certificate uses `--webroot -w /var/www/certbot-webroot`. Every server block,
+  port 80 and 443, serves the challenge directory before any redirect or proxy:
+  `location /.well-known/acme-challenge/ { root /var/www/certbot-webroot; }`
+  (in the sample). Let's Encrypt fetches
+  `http://<name>/.well-known/acme-challenge/<token>` through Cloudflare, follows a
+  redirect to https, and arrives from a Cloudflare edge, so the Cloudflare-only
+  firewall does not block it.
+- Every certificate carries `--deploy-hook "systemctl reload nginx"`: nginx loads the
+  renewed certificate as soon as it is written. Set it with `certbot reconfigure`
+  (certbot 2.3 and later); on an older certbot, an executable script running
+  `systemctl reload nginx` in `/etc/letsencrypt/renewal-hooks/deploy/` does the same
+  for every certificate. Without a hook nginx keeps the old certificate until the
+  next reload, and the edge answers 526 once it expires.
+- No nginx installer (`--installer null`): certbot never edits the vhosts.
+- A Cloudflare Redirect Rule on a name intercepts the challenge at the edge; keep
+  such rules off the certificate's names, or redirect at the origin instead.
+- Changes go through `certbot reconfigure`, which test-renews before it saves; the
+  files in `/etc/letsencrypt/renewal/` are certbot's and are not edited by hand.
+- Let's Encrypt sends no expiry mail (since 2025). The check is the served
+  certificate against the file and its days left, for every name:
+
+```sh
+sudo certbot certificates
+sudo certbot renew --dry-run
+n=explorer.example.com
+echo | openssl s_client -connect 127.0.0.1:443 -servername $n 2>/dev/null | openssl x509 -noout -enddate
+sudo openssl x509 -noout -enddate -in /etc/letsencrypt/live/$n/cert.pem      # must match
+```
+
+### 6.2 Request limits in front of bitcore
+
+bitcore's limiter (§2.4) answers 429 but receives every request first. A client that
+ignores 429, such as an address sweep at hundreds of requests a second, keeps nginx
+and Node busy at full rate. Two layers stop such a client earlier.
+
+**Cloudflare rate-limiting rule (edge).** Free plan, per zone: one rule; the match
+can only test the URI path (and Verified Bot); counting per client IP; period 10 s;
+mitigation 10 s; action Block, answered with Cloudflare's default 429 (a custom
+response needs Pro). Each zone that carries an explorer name needs its own rule:
+
+| Field | Value |
+|---|---|
+| Where | dashboard → the zone → Security → Security rules → Create rule → Rate limiting rules |
+| Name | `insight API per-IP burst` |
+| If incoming requests match | URI Path *starts with* `/insight-api-zero/` (or *contains*, if the operator list offers no *starts with*; both match `//addr` variants) |
+| With the same characteristics | IP |
+| When rate exceeds | 50 requests per 10 seconds |
+| Then take action | Block, for 10 seconds |
+
+The path occurs only on the explorer names, so a path-only match does not touch the
+other hosts of the zone. 50 in 10 s is five a second sustained: a page load issues
+a handful of API calls and stays far below; an address sweep runs at tens to
+hundreds a second.
+Blocked requests never reach the origin. Counters are kept per Cloudflare location,
+which is the same thing for a single client. Results: the zone's Security events.
+
+**nginx `limit_req` (origin).** A shared-memory counter per key, checked before
+`proxy_pass`: a refused request costs nginx a lookup and no Node work. It smooths as a
+leaky bucket (rate plus burst) rather than bitcore's fixed window.
+
+The key has to be the real visitor. Behind Cloudflare the visitor is in the request
+header `CF-Connecting-IP`, but a header is whatever the sender writes, and a client
+that connects to the origin directly, not through Cloudflare, writes its own:
+- keyed on `$http_cf_connecting_ip`, such a client picks a new value per request and
+  gets a fresh bucket each time, or writes another visitor's address and uses up
+  that visitor's allowance;
+- a request without the header has an empty key, and nginx does not count requests
+  with an empty key: a direct client that sends none is not limited at all.
+
+`ngx_http_realip_module` makes the key trustworthy whatever the firewall does. With
+`set_real_ip_from` listing Cloudflare's ranges and `real_ip_header CF-Connecting-IP`,
+nginx takes the header only from a Cloudflare peer and otherwise keeps the peer's own
+address; `$binary_remote_addr` is then the visitor or the direct client, never a value
+the client chose. The same change lets bitcore's limiter key correctly, by passing
+the verified address on (`proxy_set_header CF-Connecting-IP $remote_addr;`), and a
+log format that wants the edge address keeps it as `$realip_remote_addr`.
+
+```nginx
+# http level, e.g. /etc/nginx/conf.d/cloudflare-realip.conf, generated from
+# https://www.cloudflare.com/ips-v4 and ips-v6
+set_real_ip_from 173.245.48.0/20;        # one line per range
+real_ip_header CF-Connecting-IP;
+limit_req_zone $binary_remote_addr zone=insight_api:10m rate=5r/s;
+
+# in the explorer's 443 server block
+location /insight-api-zero/ {
+    if ($http_user_agent ~* "Applebot|Reflectionbot") { return 403; }   # as in location /
+    limit_req zone=insight_api burst=100 nodelay;
+    limit_req_status 429;
+    proxy_set_header CF-Connecting-IP $remote_addr;
+    proxy_pass http://127.0.0.1:3001;    # no URI: the path is passed unchanged
+}
+```
+
+The separate location is needed because `limit_req` and the bot rule in `location /`
+do not apply to a more specific location. 5 per second with a burst of 100 lets a
+page load through at once and refuses a sustained sweep; bitcore's 600 per 10 min
+still caps a slower poller. Refresh the ranges when Cloudflare changes them, as for
+the firewall.
+
+Order: the Cloudflare rule first (no origin change), then real IP with `limit_req`,
+then the firewall restriction to Cloudflare's ranges, which removes the direct path
+altogether.
 
 ---
 
@@ -1161,7 +1358,7 @@ mega-address with a clean `413`, not an abort (substitute a known mega-address):
 
 ```sh
 curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' \
-  https://insight.zeromachine.io/insight-api-zero/addr/<MEGA_ADDR>/utxo
+  https://explorer.example.com/insight-api-zero/addr/<MEGA_ADDR>/utxo
 # expect 413 on an ~800k-UTXO mega-address; the ~80k-UTXO address returns 200 ~20.7 MB
 ```
 
@@ -1179,10 +1376,29 @@ The front-page price ticker showing a live USD/BTC value is the user-visible pro
 
 ### 7.11 Known defects
 
-**SIGTERM is not handled.** `systemctl stop` sends SIGTERM, which Node's default
-action ends at once, skipping `node.stop()`. In connect mode bitcore holds no state
-that needs flushing, so this is harmless today. A unit `KillSignal=SIGINT` would
-route stops through the clean path (§7.8) — *untested*.
+**SIGTERM is not handled.** `systemctl stop` sends `KillSignal`, by default SIGTERM
+(15). `start.js` registers its clean-shutdown handler for SIGINT only, so on SIGTERM
+Node's default action ends the process at once, skipping `node.stop()` — the
+services' `stop()` calls, closing the ZMQ subscriber and the RPC client. In connect
+mode bitcore holds no state that needs flushing, so this is harmless today: the
+unit runs with the default.
+
+For later consideration, `KillSignal=SIGINT` in `[Service]` would route every stop
+through the clean path (§7.8):
+
+| | SIGTERM (default, live) | SIGINT |
+|---|---|---|
+| Path | Node default: immediate exit | `exitHandler`, `node.stop()`, exit 0 |
+| Exit status seen by systemd | killed by signal 15, counted as a clean stop | 0 |
+| Time to stop | immediate | until the services stop; SIGKILL after `TimeoutStopSec` (90 s) |
+| Matters for | nothing today | spawn mode (stopping the child zerod), any future service that keeps state |
+| Risk | none known | a `stop()` that hangs delays every stop and reboot by up to 90 s |
+
+To adopt it: add `KillSignal=SIGINT`, `daemon-reload`, then
+`time sudo systemctl stop bitcore` (expect a few seconds and a "stopped" log line from
+each service), `start`, and `systemctl show bitcore -p NRestarts` unchanged. An
+alternative is a SIGTERM handler in `start.js` bound to the same `exitHandler`,
+which also covers a plain `kill`.
 
 **Residual `zcashd` strings in `bitcoind.js`.**
 
@@ -1294,8 +1510,8 @@ change the UI's expected prefix to match; changing only one side breaks the UI.
 ### B.2 Endpoints
 
 ```sh
-curl https://insight.zeromachine.io/insight-api-zero/sync               # {status, syncPercentage, height}
-curl https://insight.zeromachine.io/insight-api-zero/status?q=getInfo
+curl https://explorer.example.com/insight-api-zero/sync                 # {status, syncPercentage, height}
+curl https://explorer.example.com/insight-api-zero/status?q=getInfo
 ```
 
 ---

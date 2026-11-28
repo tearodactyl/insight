@@ -1,5 +1,5 @@
 {
-  "_comment": "Reference copy. rpcuser/rpcpassword must match ~/.zero/zero.conf; real values are redacted here and live only in the on-disk copies. Remove this _comment line in the deployed file.",
+  "_comment": "Reference copy, deployed as ~/zero/mynode/bitcore-node.json mode 640. rpcuser/rpcpassword must match ~/.zero/zero.conf; real values are redacted here and live only in the on-disk copies. Remove this _comment line in the deployed file.",
   "network": "livenet",
   "port": 3001,
   "services": [
@@ -23,6 +23,12 @@
           "zmqpubhashblock": "tcp://127.0.0.1:28332"
         }
       ]
+    },
+    "insight-api-zero": {
+      "rateLimiterOptions": {
+        "limit": 600,
+        "interval": 600000
+      }
     }
   }
 }

@@ -18,14 +18,16 @@ journalctl --disk-usage
 ## 1. journald
 
 The caps are part of the intended configuration:
-[InsightBlock.md §5.5](InsightBlock.md#55-disk-and-logs) and
-[`config/journald.conf`](config/journald.conf). If they were missing, apply them,
-then reclaim at once instead of waiting for rotation:
+[InsightSetup.md §5.5](InsightSetup.md#55-disk-and-logs) and the drop-in
+[`config/journald.conf`](config/journald.conf) (2G, 30 days, 2G kept free). Check with
+`ls /etc/systemd/journald.conf.d/` (systemd 237 has no `systemd-analyze cat-config`;
+24.04 has). If they were missing,
+install the drop-in, then reclaim at once instead of waiting for rotation:
 
 ```sh
 sudo systemctl restart systemd-journald          # picks up the caps
-sudo journalctl --vacuum-size=1G
-sudo journalctl --vacuum-time=1month
+sudo journalctl --vacuum-size=2G
+sudo journalctl --vacuum-time=30day
 journalctl --disk-usage                          # at or under 1G
 ```
 
