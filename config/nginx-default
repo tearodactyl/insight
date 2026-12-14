@@ -1,4 +1,5 @@
 # /etc/nginx/sites-available/default
+# Validated on Ubuntu 18.04 [18.04]: structure and rules as on the running host. Other releases: InsightSetup.md 4.6.
 # Enabled via symlink: /etc/nginx/sites-enabled/default -> this file
 # (stock nginx.conf does `include /etc/nginx/sites-enabled/*;`). conf.d/ is empty.
 #
@@ -55,12 +56,16 @@ server {
     # `location /`, where a blocked crawler can still read that it is excluded.
     location = /robots.txt {
         default_type text/plain;
-        return 200 "User-agent: *\nDisallow: /insight-api-zero/\nDisallow: /socket.io/\nCrawl-delay: 10\n\nUser-agent: Reflectionbot\nDisallow: /\n";
+        return 200 "User-agent: *\nDisallow: /insight-api-zero/\nDisallow: /socket.io/\nCrawl-delay: 10\n\nUser-agent: Reflectionbot\nDisallow: /\n\nUser-agent: meta-externalagent\nDisallow: /\n";
     }
     location = / { return 301 https://explorer.example.com/insight; }
+    # only the explorer's paths reach bitcore; scanner probes (.php, .env, .git, wp-*) end here
+    location ~ ^/(?!insight(/|-api-zero/|$)|socket\.io/|robots\.txt$|\.well-known/acme-challenge/) {
+        return 404;
+    }
     location / {
         # crawlers that ignored robots.txt and flooded the API and socket.io
-        if ($http_user_agent ~* "Applebot|Reflectionbot") { return 403; }
+        if ($http_user_agent ~* "Applebot|Reflectionbot|meta-externalagent") { return 403; }
         proxy_pass http://127.0.0.1:3001/;
     }
 }

@@ -10,6 +10,37 @@ record what any host is running — that changes without this file changing, so 
 with the commands given. Behaviour reasoned from code but not yet tested is marked
 *untested*.
 
+**Validation baseline.** Everything marked tested was tested on one platform:
+Ubuntu 18.04.4, kernel 4.15, systemd 237, nginx 1.14.0, OpenSSL 1.1.1, certbot
+5.11 (snap), Node 8.17.0 (nvm, npm 6.13.4, node-gyp 5.0.5: Python 2.7 or 3.5–3.7; the addons were
+built with it, Python not recorded, 2.7 and 3.6 present), Python 3.6 for scripts, curl 7.58,
+GNU awk. Statements that depend on these versions carry **[18.04]**: validated there,
+to be reconfirmed on any other release. §4.6 lists them all with what to recheck
+and what is expected to differ on Ubuntu 24.04.
+
+**Shell scripts are bash.** Every shell script of this project starts with
+`#!/usr/bin/env bash` and may rely on bash 4.4 (associative arrays, namerefs,
+`mapfile -d`, empty arrays under `set -u`); a shared library that needs it checks
+`BASH_VERSINFO` and stops with a clear message. Ubuntu 18.04 has 4.4,
+24.04 has 5.2; `/bin/sh` is dash on both, so nothing is written for `sh`. Check:
+`bash -n` on every script.
+
+**Python inside shell scripts, and when.** bash runs the steps — services, files,
+`curl`, `systemctl`; Python does what bash does badly: JSON, CSV with quoting, date
+arithmetic, aggregation, multi-line regex work. `python3` is on every Ubuntu host
+already, so no extra package (`jq` would be one). Rules: `python3 -I`; data and
+paths go in as arguments or on stdin, never pasted into the code by the shell;
+an inline snippet stays a few lines — anything longer, or anything worth testing on
+its own, becomes a `.py` file next to the script.
+
+**Scripts are Python 3.** Every install, config and check script of this project is
+written for Python 3 only — no Python 2 syntax, modules or compatibility shims —
+with `#!/usr/bin/env python3` (never `python` or `python2`). A script either runs on
+the system `python3` of every host it targets (3.6 on 18.04) or names its
+interpreter; the long-term target is the current release's `python3` (3.12 on 24.04),
+so modules removed in 3.12 (`imp`, `distutils`, `asyncore`, `asynchat`, `smtpd`) are
+not used. Third-party code that still needs Python 2 is listed, not imitated.
+
 Command convention used below:
 
 ```sh
@@ -128,7 +159,7 @@ manual 3-way reconcile, NOT a merge.
 |---|---|---|
 | Node | **v8.17.0** (nvm), npm 6.13.4 | last 8.x, EOL 2019-12-31; the only runtime this dependency tree supports |
 | systemd | ≥ 237 | v237 traps: §3.1 |
-| OS, nginx | run on Ubuntu 18.04, nginx 1.14 | newer releases expected to work; verify the units (§4.6) |
+| OS, nginx | validated on Ubuntu 18.04, nginx 1.14 **[18.04]** | other releases: reconfirm every row of §4.6 |
 | zerod | any current release with `-insightexplorer` | check with `zero-cli getnetworkinfo` |
 
 **Library pins.**
@@ -141,11 +172,11 @@ manual 3-way reconcile, NOT a merge.
 | grunt | `~0.4.2` | — | UI build tool; rebuild declined (Appendix C) |
 | bower | `~1.2.8` | — | UI dep fetch; rebuild declined (Appendix C) |
 | gulp (`bitcore-lib-zero`) | `^3.8.10` | — | lib build; EOL gulp 3 |
-| native addons | `zeromq`, `leveldown`, `secp256k1` | rebuild on any Node major | ABI-bound to the runtime |
+| native addons | `zmq` 2.15.3 — **required**: bitcore's ZMQ subscriber to zerod (`zmqpubhashblock`/`zmqpubrawtx`, 127.0.0.1:28332); links the system `libzmq.so.5`. `bufferutil` 1.2.1, `utf-8-validate` 1.2.2 — **optional** speed-ups for `ws` 1.1.5 (socket.io), which falls back to plain JavaScript without them | rebuild on any Node major | ABI-bound to the runtime; check with `find node_modules -name '*.node' -path '*Release*'` |
 
 **The Node wall.** Node 8.17 bundles OpenSSL 1.0.2. Moving to Node 10 (OpenSSL
-1.1.1) is the substantive jump: the native addons `zeromq`, `leveldown` and
-`secp256k1` must be rebuilt against the new ABI, and deprecated `Buffer`
+1.1.1) is the substantive jump: the native addons (`zmq`, `bufferutil`,
+`utf-8-validate`) must be rebuilt against the new ABI, and deprecated `Buffer`
 constructors cleaned up; later majors are comparatively smooth. The stale CA bundle
 of Node 8 is handled at application level (§7.5), independently of any Node move.
 Porting from sibling projects does not help here: they pin the same libraries.
@@ -191,8 +222,14 @@ diff zerod.service   /etc/systemd/system/zerod.service
 
 ### 2.2 Node runtime
 
-The service runs the absolute nvm path; systemd's PATH does not include nvm, and the
-system `/usr/bin/node` (v8.10.0) must never be used. In shells, `~/.bashrc` usually
+**Why nvm 8.17.0, not the Ubuntu package.** 18.04 ships `nodejs` 8.10.0. 8.17.0 is the
+last 8.x release and carries the security releases published after 8.10 (8.11 to
+8.17); the reason for the switch was not recorded, and security is the likely one.
+Node 8 itself has received no fixes since its end of life on 2019-12-31 — the
+remaining exposure is the Node wall of §1.3, not the choice between 8.10 and 8.17.
+
+**[18.04]** (§4.6 P11) The service runs the absolute nvm path; systemd's PATH does not include nvm, and the
+system `/usr/bin/node` (v8.10.0 on 18.04) must never be used. In shells, `~/.bashrc` usually
 sources nvm *below* its `[ -z "$PS1" ] && return` guard, so non-interactive shells
 fall through to the system node. Either load nvm above the guard, or — for any
 check that must match the service — use the absolute path: `$NODE --check <file>`.
@@ -333,7 +370,7 @@ Samples: [`config/zerod.service`](config/zerod.service),
 - No `Requires=` or `PartOf=zerod.service` (§3.4).
 - Absolute node path in `ExecStart` plus `Environment=PATH=…/v8.17.0/bin:…` (§2.2).
 
-systemd 237 (Ubuntu 18.04) traps: `StartLimit*` must sit in `[Unit]` — in
+systemd 237 traps **[18.04]** (§4.6 P1): `StartLimit*` must sit in `[Unit]` — in
 `[Service]` they are silently ignored; `StandardOutput=append:` needs systemd ≥ 240
 and is a parse error here. After a systemd upgrade, run `systemd-analyze verify` on
 both units.
@@ -387,6 +424,7 @@ would notice.
 | 6 | bitcore crashes | `Restart=always` relaunches after 30 s; zerod unaffected | automatic; repeated crashes end in `failed` (row 2) | `NRestarts`, unit-failure hook |
 | 7 | Either process hangs (alive, not working) | systemd sees it as running and does nothing | §5.4 | health check only |
 | 8 | Host, network, nginx, TLS or Cloudflare failure | — | provider console, nginx/certbot | external check only |
+| 9 | nginx workers cannot write their temp directories | HTML and small API answers stay 200; large responses (the UI bundles) arrive truncated, so the UI renders blank; `POST /tx/send` above the body buffer gets 500 | `sudo nginx -t` or a reload, after capturing evidence (§6.3) | nginx error log `[crit]`, §6.3 checks; a status-only check misses it |
 
 To recheck row 4: stop zerod, start it again, and check that bitcore's `/sync`
 height follows the next block without a bitcore restart.
@@ -406,10 +444,25 @@ Design: `After=` only. Never add `Requires=`. Hangs need the health check (§3.5
 Error lines in the journal reach nobody unless something forwards them. There are
 three layers, each catching what the others cannot:
 
-1. **External HTTP check (off host).** A hosted uptime service polls
-   `https://explorer.example.com/insight-api-zero/sync` every 1–5 min, expects
-   `"status":"finished"`, and emails on failure. It is the only layer that sees rows
-   2 and 8 — host, network, nginx, TLS, Cloudflare. It needs no host change.
+1. **External checks (off host).** A hosted uptime service, from more than one
+   location. It is the only layer that sees rows 2, 8 and 9 — host, network, nginx,
+   TLS, Cloudflare. It needs no host change. One monitor per line, each hostname:
+
+   | Monitor | Expect | Catches |
+   |---|---|---|
+   | `GET /insight-api-zero/sync`, every 1–5 min | 200 and keyword `"status":"finished"` | bitcore down or stuck, 502, TLS, DNS, Cloudflare |
+   | `GET /insight/js/vendors.min.js`, every 15–30 min | 200 and a keyword from the file's **last** bytes | truncated responses (§6.3 row 9). A Cloudflare-cached copy can hide it: add a cache-busting query string if the service allows one |
+   | TCP to the P2P port (23801), origin address, every 5–15 min | open | zerod's network side, the seed |
+   | TCP to 3001, 80, 443 and SSH on the origin address, IPv4 **and** IPv6, daily | closed or timed out (inverted check) | an opened firewall, a direct path around Cloudflare |
+   | TLS certificate expiry, both hostnames | more than 14 days | a failed renewal |
+   | Heartbeat URL pinged by the health timer (layer 2), every 5 min | a ping within the period | the host, the timer and everything layer 2 checks |
+
+   **Notification.** Email plus a second channel that wakes someone (phone push or a
+   chat app), so one dead inbox does not hide an outage. Alert after two failed
+   checks, and again on recovery, so the length of an outage is recorded. Silence
+   monitors only for a planned window, with an end time. Keep the monitor list as
+   text under version control next to `config/`, with the account in the off-host
+   vault, so the set can be recreated on another service.
 2. **Health timer (on host).** A systemd timer runs a oneshot script every 2–5 min.
    The script checks:
    - both units are active;
@@ -573,9 +626,44 @@ a while.
 - **OS, nginx, systemd (apt):** `~/zero/BIN` and the nvm Node are unaffected.
   A systemd upgrade can change directive semantics (§3.1 traps); run
   `systemd-analyze verify` on both units afterwards.
-- **Node and npm tree:** Node 8 → 10 is a wall (native rebuilds of zeromq,
-  leveldown, secp256k1). Treat each dependency bump as its own test-gated change
+- **Node and npm tree:** Node 8 → 10 is a wall (native rebuilds of `zmq`,
+  `bufferutil`, `utf-8-validate`). Treat each dependency bump as its own test-gated change
   (§1.3).
+
+**Platform-dependent statements.** Validated on the baseline (top of this file).
+On another release — Ubuntu 24.04 is the planned one — rerun each check; the last
+column is what is *expected* to differ, not tested.
+
+| # | Statement | § | Validated on 18.04 by | Recheck | Expected on 24.04 (systemd 255, nginx 1.24, OpenSSL 3.0, Python 3.12) |
+|---|---|---|---|---|---|
+| P1 | `StartLimit*` only in `[Unit]`; `StandardOutput=append:` is a parse error | 3.1 | unit load, `systemctl show` | `systemd-analyze verify` both units | `append:` works (≥ 240); `[Unit]` placement still right |
+| P2 | `PartOf=` restart propagation; `RestartMode=direct` absent | 3.4 | reading of v237 behaviour, *untested* | stop/restart zerod with bitcore running | `RestartMode=direct` available (≥ 254); §3.4 conclusion unchanged |
+| P3 | Failure rows 1–6: retry, `Restart=always`, start limit, resume after zerod crash | 3.2, 3.3 | tests T3 A/B, reboot of 20 Oct (row 1 failed, then fixed) | acceptance tier (§4.8): restarts, zerod stop/start, reboot | same semantics; must be retested, not assumed |
+| P4 | journald defaults and drop-in effect | 5.5 | `systemd-analyze cat-config`, journal sizes | the same, plus the suppression message format that the smoke test greps | defaults similar; message text may differ |
+| P5 | nginx temp paths compiled in, default user `nobody`, root runs re-own them | 6.3 | incident and `nginx -V`, live repair | `nginx -V`; checks 1–3 of §6.3; the non-root scratch test | same Debian layout; check the default user in `nginx -V` |
+| P6 | handshake failures logged at `crit`, session-cache `alert` | 6.3 | error log | count the levels for a day | mostly `info` (changelog; *untested*) |
+| P7 | `client_body_buffer_size` 16 kB, proxy buffer defaults, `proxy_read_timeout 60s` | 6, 6.3 | defaults of 1.14 | a `tx/send` near 200 kB, a slow download of the bundle | defaults unchanged (*untested*) |
+| P8 | regex location with lookahead (path allowlist), `if` on `$http_user_agent` inside `location /` | 6 | the path and UA test lists | the same lists | PCRE2 since 1.21: lookahead still supported (*untested*) |
+| P9 | TLS: `options-ssl-nginx.conf`, served certificate = file on disk, Cloudflare Full (strict) | 6.1 | smoke test | the same; a handshake from Cloudflare | OpenSSL 3.0 refuses some legacy ciphers; Origin CA replaces certbot (§6.1) |
+| P10 | certbot snap, webroot, `certbot reconfigure`, deploy hook; the snap rewrites `version`/`ari_retry_after` | 6.1 | `certbot renew --dry-run`, renewal files | the same, if Let's Encrypt is kept | same snap; not needed with Origin CA |
+| P11 | Node 8.17 from nvm runs the tree; the native addons load | 1.3, 2.2 | production | `node -e "require('zmq');require('bufferutil');require('utf-8-validate')"` in the tree; `ldd` on each `.node` | the 18.04-built tree is expected to load: `zmq.node` needs only `libzmq.so.5` (install `libzmq5`; same soname on 24.04) besides libc/libstdc++ (*untested*). **Rebuilding is the problem:** node-gyp 5.0.5 takes Python ≤ 3.7, 24.04 ships 3.12, which needs node-gyp ≥ 10, which needs Node ≥ 16. Options below the table |
+| P12 | the zerod binary built on 18.04 | 2.3 | production | `ldd zerod`; start, sync, `getnetworkinfo` | dynamic only on libstdc++: expected to run (*untested*); a 24.04 build is the clean path |
+| P13 | the check scripts: GNU `date -d`, gawk, `curl --resolve --limit-rate`, `ss`, `stat -c` | 4.8, 6.3 | production | run them | 24.04 installs mawk by default: commands here avoid gawk-only features, scripts must too |
+| P14 | mail transport (`msmtp`), health timer, `OnFailure=` hook | 3.5 | *untested* | install and fire a test alert | — |
+| P15 | firewall (ufw) and SSH port change | — (internal plan) | not applied | the plan's own phases | ufw on the nftables backend; SSH by socket activation (`ssh.socket`): a port change needs the socket, not only `sshd_config` |
+
+**Native addons on a newer release (P11).** In order of preference:
+1. *Copy, do not rebuild.* Move the 18.04-built tree (the `node_modules` snapshot)
+   with Node 8.17, install `libzmq5`, run the P11 check. Nothing compiles.
+2. *Rebuild with an older Python.* Provide Python 3.7–3.11 next to the system's
+   3.12 (pyenv or uv build) and point npm at it: `npm_config_python=/path/python3.x
+   npm rebuild zmq bufferutil utf-8-validate`. node-gyp 5.0.5 lists 3.5–3.7; 3.8–3.11
+   are *untested* with it (gyp of that age uses modules removed in 3.12).
+3. *Rebuild in an 18.04 container* (Node 8.17, Python 2.7 or 3.6, `libzmq3-dev`) and
+   copy `build/Release/*.node` out: the exact toolchain of the validated tree.
+4. *Move the runtime* (Node ≥ 16, node-gyp ≥ 10, Python 3.12): the Node wall of §1.3,
+   pulling newer `zmq`/`zeromq` and the other pins from upstream or sibling projects;
+   a test-gated project of its own, not a platform step.
 
 Sequence:
 1. Note the height.
@@ -616,6 +704,37 @@ then hard-reload the browser.
   right-click reload → "Empty Cache and Hard Reload" is the exhaustive variant.)
 
 ---
+
+### 4.8 From smoke test to acceptance test
+
+A smoke test is a read-only script that checks what a host runs against this
+document: units, heights, public paths, limits, live patches, logs, certificates,
+modes. Each check should name the section it verifies. To make it an acceptance test
+that proves a new host repeats the old one:
+
+1. **Parameters out of the script.** Hostnames, origin address, ports, expected
+   limits and throttle entries go into a small config file; the script holds no host
+   facts.
+2. **Three tiers from one check list.**
+   - *Health* (every 2–5 min, §3.5 layer 2): cheap, read-only, alerting.
+   - *Smoke* (after any change): all read-only checks, including a slow large
+     download and the nginx temp directories (§6.3), and drift of every managed file
+     against its recorded copy.
+   - *Acceptance* (once per new host, and after platform upgrades): smoke plus the
+     tests that change state — bitcore restart and zerod stop/start (§3.3 rows 4–6),
+     a reboot (row 1), `certbot renew --dry-run`, a `tx/send` with a known-invalid
+     transaction (expect 400, not 500), robots/UA/path rules, and the external
+     checks of §3.5 run from outside.
+3. **Machine-readable result.** One line per check and a non-zero exit, so the
+   health timer and a CI job can use it unchanged.
+4. **Every automation checked by its outcome.** systemd `Restart=` (`NRestarts`,
+   the start limit), the certbot timer (served certificate = file on disk, days
+   left, last run `Result=success`), logrotate and journald (log sizes, no
+   suppression), package timers (what they are allowed to change). An automation
+   that nobody checks fails silently.
+5. **Recorded baseline.** Capture every managed file and the host state (versions,
+   enabled units, binary checksums, firewall state) before and after acceptance;
+   the drift check compares against it from then on.
 
 ## 5. Recovery
 
@@ -676,7 +795,7 @@ caps are a drop-in, so a package upgrade of `journald.conf` never undoes them:
 [`config/journald.conf`](config/journald.conf), installed as
 `/etc/systemd/journald.conf.d/50-insight.conf`.
 
-| Key | systemd 237 default | Example: 126 GB root, 400 MB `/run` | Drop-in |
+| Key | systemd 237 default **[18.04]** (§4.6 P4) | Example: 126 GB root, 400 MB `/run` | Drop-in |
 |---|---|---|---|
 | `SystemMaxUse` | 10 % of the filesystem, at most 4G | 4G | `2G` |
 | `SystemKeepFree` | 15 % of the filesystem, at most 4G | 4G | `2G` |
@@ -751,9 +870,15 @@ a requirement. Any proxy to `127.0.0.1:3001` that keeps the `/insight` and
 `/insight-api-zero/` paths works.
 
 - TLS: §6.1.
-- `/` returns 301 to `/insight`; everything else goes by `proxy_pass` to
-  `127.0.0.1:3001/`.
-- No proxy timeout, buffering or body-size overrides. The default
+- `/` returns 301 to `/insight`. Only the explorer's paths go by `proxy_pass` to
+  `127.0.0.1:3001/`: `/insight`, `/insight/…`, `/insight-api-zero/…` and
+  `/socket.io/`. nginx answers everything else with 404 itself (scanner probes for
+  `.php`, `.env`, `.git`, `wp-*`), so they cost bitcore nothing.
+- Crawlers that ignore robots.txt get 403 by user agent inside the proxied location;
+  `/robots.txt` stays readable to them. Check:
+  `curl -s -o /dev/null -w '%{http_code}' -A meta-externalagent https://explorer.example.com/insight/`
+  → 403, and `/wp-login.php` → nginx's own `404 Not Found` page.
+- **[18.04]** (§4.6 P7, P8) No proxy timeout, buffering or body-size overrides. The default
   `proxy_read_timeout 60s` suits short JSON; raise it only if long address-history
   calls hit it.
 
@@ -781,7 +906,7 @@ Origin Pulls so the origin also accepts only Cloudflare's client certificate. A 
 switched to DNS-only (grey cloud) would then fail in browsers; keep every web name
 proxied.
 
-**Where Let's Encrypt is used: one method, webroot.**
+**Where Let's Encrypt is used: one method, webroot** **[18.04]** (certbot 5.11 snap; §4.6 P10).
 - Every certificate uses `--webroot -w /var/www/certbot-webroot`. Every server block,
   port 80 and 443, serves the challenge directory before any redirect or proxy:
   `location /.well-known/acme-challenge/ { root /var/www/certbot-webroot; }`
@@ -868,7 +993,7 @@ limit_req_zone $binary_remote_addr zone=insight_api:10m rate=5r/s;
 
 # in the explorer's 443 server block
 location /insight-api-zero/ {
-    if ($http_user_agent ~* "Applebot|Reflectionbot") { return 403; }   # as in location /
+    if ($http_user_agent ~* "Applebot|Reflectionbot|meta-externalagent") { return 403; }   # as in location /
     limit_req zone=insight_api burst=100 nodelay;
     limit_req_status 429;
     proxy_set_header CF-Connecting-IP $remote_addr;
@@ -885,6 +1010,127 @@ the firewall.
 Order: the Cloudflare rule first (no origin change), then real IP with `limit_req`,
 then the firewall restriction to Cloudflare's ranges, which removes the direct path
 altogether.
+
+### 6.3 Temp directories (proxy and request-body buffering)
+
+**Design** **[18.04]** (nginx 1.14; §4.6 P5–P7). nginx buffers what does not fit in memory to temp files: upstream
+responses larger than the proxy buffers, when the client reads slower than bitcore
+writes, and request bodies larger than `client_body_buffer_size` (16 kB on 64-bit).
+The Ubuntu package compiles the paths in: `/var/lib/nginx/{body,proxy,fastcgi,scgi,uwsgi}`
+(`nginx -V`), each owned by the worker user (`user www-data;`) with mode 700. Whenever
+nginx runs as root — start, reload, and `nginx -t` — it creates these directories and
+makes them owned by the `user` of *the configuration it was given*, adding `u+rwx`
+(`ngx_create_paths`).
+
+```sh
+sudo stat -c '%U %a %n' /var/lib/nginx/body /var/lib/nginx/proxy   # expect: www-data 700
+```
+
+**Failure.** If the directories belong to anyone else, every request that needs a
+temp file fails while the rest keeps working:
+
+| Seen by | Symptom |
+|---|---|
+| Visitors | `/insight/` loads (200) but stays blank: `vendors.min.js` and `angularjs-all.min.js` (~0.5 and ~0.4 MB) arrive truncated. Fast clients and Cloudflare's cached copy may still get the whole file, so it looks intermittent |
+| Wallets, pools | `POST /insight-api-zero/tx/send` with a body over the buffer (transactions of more than about 8 kB, e.g. many inputs or payout outputs) → **500**. nginx fails before proxying: the node never saw the transaction, so resending is safe |
+| API clients | large answers (`/txs`, address histories) truncated or 500 |
+| nginx error log | `[crit] … open() "/var/lib/nginx/proxy/…" failed (13: Permission denied) while reading upstream`, and the same for `/var/lib/nginx/body/…` |
+| Access log | 200 with a body size below the file's size for the bundles; 500 on `tx/send` |
+| bitcore | nothing: it served every request in full |
+
+**Causes.** In order of likelihood:
+1. `sudo nginx -t -c <other.conf>` (or `sudo nginx -c …`) with a config that lacks
+   `user www-data;`. The build has no `--user`, so the default is `nobody`, and that
+   root run hands the live temp directories to `nobody`.
+2. A recursive `chown`/`chmod` over `/var/lib` or `/var/lib/nginx`.
+3. A package or tool that resets ownership.
+
+`errno 28` (`No space left on device`) in the same lines is a full disk or exhausted
+inodes instead (§5.5).
+
+**Filter by message, not by level** **[18.04]** (§4.6 P6). nginx 1.14 logs failed client TLS handshakes
+(`SSL_do_handshake() failed … unsupported protocol / bad key share`) at `crit` and a
+full session cache (`could not allocate new session in SSL session shared cache`) at
+`alert`: noise from scanners and old clients, tens a day. The level cannot be set
+per message, and raising `error_log` to `alert` would hide this failure. Count
+`[crit]` lines that name `/var/lib/nginx` (check 2 below), and treat the TLS lines as
+noise. Later nginx versions log most handshake failures at `info` (per the nginx
+changelog; *untested here*).
+
+**Avoid.**
+- Never run nginx as root against a scratch config. Test it as your own user, with
+  `pid`, `error_log` and all five `*_temp_path` directives pointing into a scratch
+  directory: `nginx -t -c <dir>/t.conf -p <dir>/`. The alert that it cannot open
+  `/var/log/nginx/error.log` is harmless. If a root run is unavoidable, the scratch
+  config must carry `user www-data;`. A real-config `sudo nginx -t` is always safe.
+- No recursive mode or owner changes under `/var/lib`. The "directories 750, files
+  640" rule (§2.1) covers the explorer's own trees, not system state.
+- After any nginx work: run the checks below, including a slow download.
+
+**Detect.** Each check covers what the others miss:
+
+```sh
+# 1. ownership: run BEFORE any `sudo nginx -t`, which repairs it and hides the fault
+sudo find /var/lib/nginx -mindepth 1 -maxdepth 1 ! -user www-data   # expect no output
+
+# 2. error log: any temp-file failure in the last hour
+since=$(date -d '-1 hour' '+%Y/%m/%d %H:%M:%S')
+sudo awk -v t="$since" '($1" "$2) >= t && /\[crit\].*\/var\/lib\/nginx/' /var/log/nginx/error.log | wc -l   # expect 0
+
+# 3. a slow client forces a temp file; compare with the size bitcore serves
+want=$(curl -s http://127.0.0.1:3001/insight/js/vendors.min.js | wc -c)
+got=$(curl -sk --resolve explorer.example.com:443:127.0.0.1 --limit-rate 100k \
+  https://explorer.example.com/insight/js/vendors.min.js | wc -c)
+[ "$got" = "$want" ] && echo ok || echo "TRUNCATED $got of $want"
+```
+
+An external check of `/sync` or of the HTML status does not see this. An external
+keyword check for the bundle's last bytes does, but a check through Cloudflare may
+get the cached copy; the health timer (§3.5) should run checks 1–2 every few
+minutes.
+
+**Identify.** Before changing anything, keep the evidence. The next `nginx -t`,
+reload or restart erases the ownership, and logrotate compresses and later deletes
+the logs:
+
+```sh
+sudo stat -c '%U:%G %a %z %n' /var/lib/nginx /var/lib/nginx/*        # owner, mode, change time
+sudo grep -c 'Permission denied' /var/log/nginx/error.log
+sudo zgrep -h -m1 'Permission denied' /var/log/nginx/error.log.*.gz | sort | head -1   # first occurrence
+sudo zgrep -h 'COMMAND=.*nginx' /var/log/auth.log* | sort                              # root nginx runs
+```
+
+The first error comes minutes after the root run that caused it; a normal `nginx -t`,
+reload or start ends it. Count the damage from the access log: truncated bundle
+downloads and `tx/send` 500s per day, and the clients that got the 500s.
+
+**Mitigate.** `sudo nginx -t` with the real config makes the directories the
+worker user's again, with no restart and no dropped connection — tested. A reload
+does the same (same code path, *untested*). Then repeat the three checks. If the
+error persists, set the owner directly:
+`sudo chown www-data /var/lib/nginx/{body,proxy,fastcgi,scgi,uwsgi}; sudo chmod 700 …`.
+
+**Would a restart help?**
+
+| Action | Repairs? | Diagnoses? | Cost |
+|---|---|---|---|
+| `sudo nginx -t` (real config) | yes | no; erases the ownership evidence | none |
+| `systemctl reload nginx` | yes (*untested*) | no; same | none |
+| `systemctl restart nginx` | yes (*untested*) | no; same | drops open connections and websockets |
+| logrotate's `USR1` (log reopen) | no | — | — |
+| restart bitcore or zerod | no | misleads: bitcore was never at fault | 502 for seconds; zerod warmup |
+| host reboot | yes, as a side effect of nginx starting | no; erases evidence | minutes of outage and the boot risks of §3.3 row 1 |
+
+A restart only hides the cause, and the same root run will break it again. Diagnose
+from the error log and `stat` first, then use the cheapest fix: `nginx -t`.
+
+**Notify.** Tell those affected what failed and for how long:
+- wallet and pool operators: `tx/send` 500s were not received by the node, so
+  transactions without a confirmation should be sent again;
+- users: the UI was blank and has been fixed; no data was lost.
+
+Give the dates and the contact. A client that retried hundreds of times may need a
+direct message.
 
 ---
 

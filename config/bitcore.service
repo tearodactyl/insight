@@ -1,4 +1,5 @@
 # /etc/systemd/system/bitcore.service
+# Validated on Ubuntu 18.04 [18.04]: settings identical to the running host. Other releases: InsightSetup.md 4.6.
 # bitcore-node (Insight explorer), connect mode: a client of zerod.service.
 # Ordering only; no Requires=/PartOf= (InsightSetup.md §3.4).
 

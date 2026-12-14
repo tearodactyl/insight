@@ -1,5 +1,6 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # /home/ubuntu/zero/mynode/bitcore_start.sh
+# Untested: not installed on the validation host. Test before use (InsightSetup.md 4.6).
 # Hand-launch / legacy path only. The live stack runs under systemd
 # (zerod.service + bitcore.service); this script is the manual fallback used
 # for diagnostics and the spawn-mode rollback. Run from ~/zero/mynode.
