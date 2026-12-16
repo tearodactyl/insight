@@ -1,0 +1,19 @@
+# Host values for scripts/insight-smoke.sh. Copy, fill in, keep the copy outside this repo
+# (it names the host). Sourced by bash: plain assignments, one optional function.
+
+HOSTS="https://explorer.example.com"            # public base URLs, primary first
+API=http://127.0.0.1:3001/insight-api-zero
+CLI="$HOME/zero/BIN/zero-cli -datadir=$HOME/.zero"
+NODE_DIR=$HOME/zero/mynode
+# REF=/path/to/insight/error                    # default: this repo's error/
+RATE_LIMIT=600
+# THROTTLED="2001:db8::1 100"                   # "address limit" in the blacklist
+ACCESS_LOG=/var/log/nginx/nginx_insight443.log  # the 443 access_log, insight_cf format (config/nginx-default)
+CERT_NAMES="explorer.example.com"               # empty with Cloudflare Origin CA
+ORIGIN_IP=""
+
+# Optional host-specific checks, run after the drift checks; use ok, fail, warn.
+# extra_checks() {
+#   echo "== my checks"
+#   [ -f /some/file ] && ok "file present" || fail "file missing"
+# }
