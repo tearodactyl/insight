@@ -1,8 +1,7 @@
 # Zero (ZER) Insight Explorer — Setup and Operations
 
 > **Audience:** administrators and developers of the Zero Insight block explorer
-> (bitcore, nginx, host lifecycle). zerod internals and flag semantics: `ZeroStruct.md`
-> in the Zero node repository. Project overview: [README.md](README.md).
+> (bitcore, nginx, host lifecycle). Project overview: [README.md](README.md).
 
 **Intended vs actual.** This document describes the *intended* configuration and
 behaviour, and gives the command that checks each point on a real host. It does not
@@ -100,13 +99,13 @@ The explorer is a `bitcore-node` stack of `zerocurrencycoin` packages, installed
 from GitHub at pinned commits (`_from` in each package's `package.json` names the
 commit actually installed):
 
-| Package | Direct? | Role |
-|---|---|---|
-| `bitcore-node-zero` | direct | orchestrator; connects to (or spawns) zerod, loads the services; runs as the `bitcore` process |
-| `insight-api-zero` | direct | REST and websocket API |
-| `insight-ui-zero` | direct | AngularJS web UI |
-| `bitcore-lib-zero` | direct | address, transaction and block primitives |
-| `bitcore-message-zero` | transitive (via `insight-api-zero`) | message sign/verify; not in any crash path |
+| Package | Version | Direct? | Role |
+|---|---|---|---|
+| `bitcore-node-zero` | 3.1.2 | direct | orchestrator; connects to (or spawns) zerod, loads the services; runs as the `bitcore` process |
+| `insight-api-zero` | 0.4.3 | direct | REST and websocket API (blocks, transactions, addresses, charts, price) |
+| `insight-ui-zero` | 0.4.0 | direct | AngularJS web UI |
+| `bitcore-lib-zero` | 0.13.19 | direct | address, transaction and block primitives (the parser) |
+| `bitcore-message-zero` | 1.0.2 | transitive (via `insight-api-zero`) | message sign/verify; not in any crash path |
 
 ```json
 "dependencies": {
@@ -120,38 +119,11 @@ commit actually installed):
 Supporting repos in the org: `bitcore-build-zero` (build tooling), `bitcoind-rpc`
 (RPC client to zerod).
 
-**Lineage.**
-```
-str4d/*-zcash  →  …  →  ProphetAlgorithms/*  →  zerocurrencycoin/*  (what runs in production)
-```
-- The **direct parent / real upstream is `ProphetAlgorithms/*`**, not str4d and not
-  zerocurrencycoin. ProphetAlgorithms is the last active maintainer of *this* lineage.
-- All forks default to branch `master`.
-
-**Divergence.** `zerocurrencycoin` and `ProphetAlgorithms/master` have each moved since the fork.
-**Both directions matter** — the forks have *diverged*, not merely fallen behind.
-A blind merge would **regress** Zero-specific features.
-
-**Upstream has, Zero lacks:**
-- **bitcore-node-zero**: `bitcoind.js` spawn/retry fixes, `bitcoin.conf`/`default-base-config.js`
-  updates, docs (`upgrade.md`, `development.md`). *Relevant to the `startRetryCount: 60` workaround.*
-- **insight-api-zero**: `currency.js` price-API rewrite, `charts.js`/`status.js`/`transactions.js`
-  fixes, `saplingblocks.js` handling.
-- **insight-ui-zero**: UI/CSS refresh, new assets, i18n (`de_DE`, `es`, `ja` `.po`), currency display.
-- **bitcore-lib-zero**: `networks.js` fixes; sapling/witness primitives
-  (`spenddescription.js`, `outputdescription.js`, `jsdescription.js`).
-
-**Zero has, upstream lacks** (lost in a naive merge):
-From `zerocurrencycoin` ahead-commits (mostly insight-api):
-- **CoinGecko** price feed (`update currency.js to use coingecko`)
-- **`getsupply`** endpoint + **zeronode stats**
-- Sapling/Overwinter support commits, `getSaplingBlocks`, `getsaplingwitness`, `finalsaplingroot`
-- `transformInvTransaction` fixes
-
-Caution: Upstream's `currency.js` rewrite **conflicts** with Zero's CoinGecko work — needs a
-manual 3-way reconcile, NOT a merge.
-
-`ProphetAlgorithms` `master` has been frozen since May 2021 apart from Dependabot side branches.
+**Lineage.** `str4d/*-zcash` → … → `ProphetAlgorithms/*` (the real upstream, frozen
+since May 2021) → `zerocurrencycoin/*`. The two have diverged in both directions,
+so a blind merge would regress Zero features; `currency.js` in particular needs a
+three-way reconcile. Detail, and what each side has that the other lacks:
+[InsightPort.md](InsightPort.md) §3.
 
 ### 1.3 Runtime constraints
 
@@ -265,7 +237,7 @@ the unit passes them on the command line.
 | Key | Value | Notes |
 |---|---|---|
 | `rpcworkqueue` | `1024` | default 16 gives "work queue depth exceeded" 500s under API bursts |
-| `dbcache` | unset on a 4 GiB host (default 800); `2048` on 8 GiB | MiB, total of three caches; split below; sizing in `ZeroStruct.md` §4.3 |
+| `dbcache` | unset on a 4 GiB host (default 800); `2048` on 8 GiB | MiB, total of three caches; split below |
 | `uacomment` | `bitcore` | optional |
 | `showmetrics` | `0` | no console screen on servers |
 
@@ -306,7 +278,8 @@ publishers would only add work with no subscriber. Check:
 **Never in `zero.conf`:** `reindex=1` (it would rebuild on every start). Run
 `zerod -reindex` once, by hand, when first enabling the index flags on an existing
 datadir or repairing after a dirty shutdown. Set the index flags before the first
-sync; flipping them later forces a full rebuild (`ZeroStruct.md` §13).
+sync; flipping them later forces a full rebuild. Changing `dbcache` alone needs only
+a zerod restart.
 
 ### 2.4 bitcore — `bitcore-node.json`
 
@@ -736,6 +709,80 @@ that proves a new host repeats the old one:
    enabled units, binary checksums, firewall state) before and after acceptance;
    the drift check compares against it from then on.
 
+**Failure-scenario tests** (acceptance tier; rows of §3.3). Each changes state:
+run in a quiet hour, with console access.
+
+```sh
+CLI="$HOME/zero/BIN/zero-cli -datadir=$HOME/.zero"
+# row 4: zerod restarts while bitcore runs; bitcore must resume without a restart
+sudo systemctl stop zerod; sleep 20; systemctl is-active bitcore      # active
+sudo systemctl start zerod
+until $CLI getbestblockhash >/dev/null 2>&1; do sleep 10; done
+# after the next block (~2.5 min) both heights must match:
+$CLI getblockcount; curl -s http://127.0.0.1:3001/insight-api-zero/sync; echo
+# row 3: bitcore starts while zerod is down; it must wait (§3.2), not exit
+sudo systemctl stop zerod; sudo systemctl restart bitcore
+sleep 75; systemctl show bitcore -p NRestarts -p ActiveState         # 0, active
+sudo systemctl start zerod; journalctl -u bitcore -f                  # ready within ~10 s of zerod's RPC
+# row 6: bitcore crashes; systemd restarts it after 30 s
+sudo systemctl kill -s SIGKILL bitcore; sleep 40
+systemctl is-active bitcore; systemctl show bitcore -p NRestarts
+```
+
+If bitcore ends in `failed`: `sudo systemctl reset-failed bitcore && sudo systemctl start bitcore`.
+A test of the exit status alone, without touching zerod: run a throwaway bitcore
+against a closed RPC port (`config/exit1test/`) and expect exit 1:
+`cd ~/zero/mynode && timeout 60 $NODE ./node_modules/bitcore-node-zero/bin/bitcore-node start -c <insight>/config/exit1test; echo $?`.
+
+### 4.9 zerod upgrades
+
+zerod's block index, chain state and wallet formats decide whether an upgrade needs
+a reindex; the release notes say so. Without one, the upgrade is a binary swap:
+
+```sh
+cp -p ~/zero/BIN/zerod ~/zero/BIN/zerod.prev; cp -p ~/zero/BIN/zero-cli ~/zero/BIN/zero-cli.prev
+sudo systemctl stop bitcore; sudo systemctl stop zerod
+# install the new zerod and zero-cli into ~/zero/BIN (release archive or own build)
+sudo systemctl start zerod      # then the checks below, then:
+sudo systemctl start bitcore
+```
+
+**Index flags and reindex.** `-insightexplorer` adds the address, address-unspent,
+spent, timestamp and block-hash indexes to `blocks/index/`, written as blocks
+connect; `txindex` is on by default in Zero. The enabled flags are persisted in the
+same database, so turning an index flag on or off on an existing datadir needs one
+`zerod -reindex` by hand: a full rebuild, hours of explorer outage. Changing
+`dbcache`, or upgrading without a format change, needs only a restart.
+
+**RPCs bitcore depends on** (`bitcore-node-zero/lib/services/bitcoind.js`,
+`insight-api-zero/lib/`): `getblock`, `getbestblockhash`, `getblockhash`,
+`getblockheader`, `getblockhashes`, `getblockchaininfo`, `getinfo`,
+`getrawtransaction`, `sendrawtransaction`, `getspentinfo`, the address index
+(`getaddressbalance`, `getaddresstxids`, `getaddressutxos`, `getaddressmempool`),
+`estimatefee`, and the Zero additions `getsupply`, `zeronodestats`,
+`getsaplingblocks`, `getsaplingwitness`. bitcore matches error codes, not message
+text, so changed wording in a release is harmless; a renamed or removed RPC is not.
+After an upgrade, before starting bitcore:
+
+```sh
+CLI="$HOME/zero/BIN/zero-cli -datadir=$HOME/.zero"
+$CLI getblockchaininfo | grep -E '"blocks"|verificationprogress'
+$CLI getaddresstxids '{"addresses":["<a t-address with history>"]}' | head -3   # the index answers
+$CLI getsupply | head -3; $CLI zeronodestats | head -3
+```
+
+Then start bitcore and run the smoke test; `ss -tnp | grep 28332` shows bitcore's
+ZMQ subscription (ZMQ is the only push path; `-blocknotify` is not used). Rollback:
+stop both, restore the `.prev` binaries, start zerod, then bitcore.
+
+### 4.10 RPC credentials
+
+`rpcuser`/`rpcpassword` in `zero.conf` and in `bitcore-node.json` must match. Never
+use the sample values that upstream code and docs publish (`error/bitcoind.js`
+shows them). To change them: back up both files, set new random values in both
+(`openssl rand -hex 24`), restart zerod, then bitcore, then run the smoke test. RPC
+stays bound to 127.0.0.1 (§1.1), so the values protect against local processes.
+
 ## 5. Recovery
 
 ### 5.1 Reviewing a crash
@@ -840,7 +887,8 @@ A previous OS install can leave a second machine-id directory under
 whose name differs from `cat /etc/machine-id`.
 
 A full disk can stop zerod mid-write. Free space, start zerod, and if it will not
-start clean, use `-reindex`.
+start clean, use `-reindex`. (This section replaces the earlier
+[Cleanup.md](Cleanup.md).)
 
 ### 5.6 Rollback to spawn mode
 
@@ -1491,7 +1539,10 @@ the RPC client is hoisted out, each site calls
   async ≥ 2 accepts that; the installed async 1.5.2 runs `parseInt` on it, gets NaN
   and uses 0 ms, so all attempts ran back to back in about 25 ms and bitcore exited
   before zerod finished its warmup. Hence the plain `setTimeout` loop. A flat delay
-  also keeps the pickup time short once zerod answers.
+  also keeps the pickup time short once zerod answers. **That first version is what
+  `zerocurrencycoin/bitcore-node-zero` `master` carries** (June 2026): an install
+  from `master` gets the back-to-back retry. Use the reference copy
+  [`error/bitcoind.js`](error/bitcoind.js) until the corrected version is merged.
 
 ### 7.7 Crash #2 — removed by running in connect mode
 
@@ -1759,6 +1810,39 @@ change the UI's expected prefix to match; changing only one side breaks the UI.
 curl https://explorer.example.com/insight-api-zero/sync                 # {status, syncPercentage, height}
 curl https://explorer.example.com/insight-api-zero/status?q=getInfo
 ```
+
+### B.3 Using the API: limits and client behaviour
+
+What an operator can tell API clients (miners, pools, exchanges, wallets). The
+limits are the sample configuration's (§2.4, §6); a host may set others.
+
+| Item | Behaviour |
+|---|---|
+| Requests per client address | 600 per 10 min, fixed window. Over the limit: 429 until the window ends. Headers `X-RateLimit-Limit` and `X-RateLimit-Remaining`. A CDN or nginx limit (§6.2) may refuse bursts earlier |
+| `POST /tx/send` body | up to 200 kB, JSON or form-encoded. Above: 413. Split a larger consolidation into several transactions |
+| Crawling | `/robots.txt` applies; crawlers that ignore it get 403 |
+| Access | through the explorer's hostname. The server's own address is not a stable endpoint: a host behind a CDN may accept web traffic from the CDN only (§6.2), and it bypasses the CDN's protection and caching |
+
+Client patterns and what to do:
+
+- **`400 … Code:-25` right after a send.** A second version of a transaction that
+  spends the same input is refused with code -25, often with no message text. The
+  first version is in the mempool or the chain. Check it with
+  `GET /insight-api-zero/tx/<txid>` instead of re-signing.
+- **The same rejected transaction sent again and again.** A 413 or a -25 does not
+  change on retry. Fix the transaction (size, inputs), do not loop.
+- **A 5xx from `/tx/send`.** Check whether the transaction is known
+  (`GET /tx/<txid>`); if not, send it again. A proxy fault returns 5xx before the
+  node sees the transaction (§6.3).
+- **High-volume polling and address sweeps.** Tens of thousands of requests a day,
+  or `/addr/<addr>` for very many different addresses, run into 429. For that
+  volume, run a node with `insightexplorer=1` and query it locally. For new
+  transactions on your own addresses, use the websocket feed rather than polling.
+- **socket.io.** Prefer the websocket transport. With HTTP long polling, a 504 after
+  60 s means "reconnect", not an outage.
+- **404 and 400 on paths that do not exist.** `/api/masternodes/…` is not part of
+  this API; `/addr/undefined` means the client did not set the address. Check the
+  API base (B.1) and how requests are built.
 
 ---
 

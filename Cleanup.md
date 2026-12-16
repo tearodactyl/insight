@@ -1,5 +1,8 @@
 # Host Disk Clean-up
 
+> **Superseded by [InsightSetup.md](InsightSetup.md) §5.5** (disk and logs); this
+> earlier version is kept for history and is no longer updated beyond corrections.
+
 Procedure for an explorer host: reclaims accumulated journal, snap and cache space.
 Run as the admin; commands needing root use `sudo`. Every step is idempotent. None
 of it touches the zerod datadir, `~/zero/BIN`, `~/zero/mynode/node_modules`, or any
@@ -39,7 +42,7 @@ directory whose name differs from `cat /etc/machine-id`.
 
 ## 2. Hand-launch log
 
-`start.out` (hand launch, InsightBlock.md §4.4) is outside the journal and grows
+`start.out` (hand launch, InsightSetup.md §4.4) is outside the journal and grows
 without bound. Truncate it in place rather than deleting it, so a process that still
 holds it open keeps writing to the same file:
 

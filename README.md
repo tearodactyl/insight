@@ -38,6 +38,10 @@ software engineer.
 | [`config/`](config/) | Sample configuration for the host that serves the explorer (`zerod`, `bitcore`, nginx, journald) |
 | [`error/`](error/) | Reference copies of modified backend files, and corrected package READMEs |
 | [`samples/`](samples/) | Reference copies of modified UI files under `insight-ui-zero/public/` |
+| [`scripts/`](scripts/) | Explorer checks: `insight-smoke.sh` (read-only smoke test; host values in a config file, template `insight-smoke.conf.example`), `insight-txsize.sh` (`/tx/send` body limit). Repository checks: `repo-public-scan.sh` (secrets and private names before a push), `repo-py3-check.py` and `repo-py3-inline.py` (Python version checks), `repo-script-inventory.py` (script inventory) |
+| [InsightPort.md](InsightPort.md) | Lineage, versions and upgrade targets, sibling projects, build toolchain, product backlog |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Commit convention, pre-push scan, script checks, planned hooks |
+| [InsightBlock.md](InsightBlock.md), [InsightFix.md](InsightFix.md), [Cleanup.md](Cleanup.md) | Superseded by InsightSetup (whole, §7, §5.5); kept for history |
 
 Package source lives in the separate `zerocurrencycoin/*-zero` repositories.
 

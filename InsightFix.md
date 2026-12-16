@@ -1,5 +1,9 @@
 # InsightFix — Crash signatures, mitigations, and deployed hardening
 
+> **Superseded by [InsightSetup.md](InsightSetup.md) §7** (code changes and known
+> defects) and §4.7 (static UI deploys); this earlier version is kept for history and
+> is no longer updated beyond corrections.
+
 This document is the operational record of how the Zero Insight explorer
 (`bitcore` process, Node v8.17.0) crashes in production, what each crash's log
 signature looks like, and the fix in place for it. Each entry gives the signature,
