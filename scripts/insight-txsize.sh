@@ -3,7 +3,7 @@
 # form-encoded; zerod refuses it as invalid (bad-txns-vin-empty), so nothing is relayed.
 # Expect 400 (zerod's reject) up to the 200kb limit and 413 above it:
 #   scripts/insight-txsize.sh                           # bitcore directly
-#   U=https://explorer.example.com/insight-api-zero/tx/send scripts/insight-txsize.sh
+#   U=https://insight.example.com/insight-api-zero/tx/send scripts/insight-txsize.sh
 U=${U:-http://127.0.0.1:3001/insight-api-zero/tx/send}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT

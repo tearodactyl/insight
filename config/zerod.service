@@ -1,8 +1,4 @@
-# /etc/systemd/system/zerod.service
-# Validated on Ubuntu 18.04 [18.04]: settings identical to the running host. Other releases: InsightSetup.md 4.6.
-# Zero daemon (zerod) — the data layer. Authoritative; owns the datadir lock.
-# Independent lifecycle: nothing depends *up* from bitcore to zerod.
-
+## /etc/systemd/system/zerod.service (root, 644). Design and checks: InsightSetup §3.1.
 [Unit]
 Description=Zero daemon (zerod)
 After=network-online.target

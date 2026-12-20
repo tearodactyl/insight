@@ -1,0 +1,32 @@
+# Standard pairs for insight-config-check.py: sample or reference copy -> host path.
+# Paths follow InsightSetup §2.1 and §7.1. A host's own map, read after this one, adds
+# 'name' lines for its real host names, any 'file' line whose host path differs, and
+# 'expect' lines for known deviations.
+
+file lines    config/zerod.service      /etc/systemd/system/zerod.service
+file lines    config/bitcore.service    /etc/systemd/system/bitcore.service
+file nginx    config/nginx-default      /etc/nginx/sites-available/default
+file keyvalue config/journald.conf      /etc/systemd/journald.conf.d/50-insight.conf
+file keyvalue config/zero.conf          ~/.zero/zero.conf
+file json     config/bitcore-node.json  ~/zero/mynode/bitcore-node.json
+file lines    config/bitcore_start.sh   ~/zero/mynode/bitcore_start.sh
+
+file bytes error/transaction.js  ~/zero/mynode/node_modules/bitcore-lib-zero/lib/transaction/transaction.js
+file bytes error/bitcoind.js     ~/zero/mynode/node_modules/bitcore-node-zero/lib/services/bitcoind.js
+file bytes error/web.js          ~/zero/mynode/node_modules/bitcore-node-zero/lib/services/web.js
+file bytes error/start.js        ~/zero/mynode/node_modules/bitcore-node-zero/lib/scaffold/start.js
+file bytes error/index.js        ~/zero/mynode/node_modules/insight-api-zero/lib/index.js
+file bytes error/ratelimiter.js  ~/zero/mynode/node_modules/insight-api-zero/lib/ratelimiter.js
+file bytes error/addresses.js    ~/zero/mynode/node_modules/insight-api-zero/lib/addresses.js
+file bytes error/currency.js     ~/zero/mynode/node_modules/insight-api-zero/lib/currency.js
+file bytes error/insight-ui-zero/public/views/includes/connection.html ~/zero/mynode/node_modules/insight-ui-zero/public/views/includes/connection.html
+
+file bytes samples/css/custom.css              ~/zero/mynode/node_modules/insight-ui-zero/public/css/custom.css
+file bytes samples/index.html                  ~/zero/mynode/node_modules/insight-ui-zero/public/index.html
+file bytes samples/views/status.html           ~/zero/mynode/node_modules/insight-ui-zero/public/views/status.html
+file bytes samples/views/index.html            ~/zero/mynode/node_modules/insight-ui-zero/public/views/index.html
+file bytes samples/views/includes/header.html  ~/zero/mynode/node_modules/insight-ui-zero/public/views/includes/header.html
+file bytes samples/views/includes/currency.html ~/zero/mynode/node_modules/insight-ui-zero/public/views/includes/currency.html
+file bytes samples/views/includes/search.html  ~/zero/mynode/node_modules/insight-ui-zero/public/views/includes/search.html
+file bytes samples/img/icons/favicon-16x16.png ~/zero/mynode/node_modules/insight-ui-zero/public/img/icons/favicon-16x16.png
+file bytes samples/img/icons/favicon-32x32.png ~/zero/mynode/node_modules/insight-ui-zero/public/img/icons/favicon-32x32.png

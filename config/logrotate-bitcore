@@ -1,14 +1,6 @@
-# /etc/logrotate.d/bitcore
-# Untested: not installed on the validation host. Test before use (InsightSetup.md 4.6).
-# ONLY needed if a downstream tool must parse a flat start.out file. The
-# preferred path is journald (StandardOutput=journal + the capped journald drop-in),
-# which gives per-boot separation, rotation, compression and a disk cap with no
-# moving parts. Keep this rule only if you retain the plain-file log.
-#
-# copytruncate matters: bitcore holds the file open and won't reopen on a signal,
-# so logrotate copies then truncates in place rather than renaming (a rename
-# would leave bitcore writing to the now-unlinked inode).
-
+## /etc/logrotate.d/bitcore (root, 644). Only for the hand-launch start.out; the units log to
+## the journal (InsightSetup §5.5). Untested.
+# copytruncate: bitcore keeps start.out open and never reopens it, so a rename would lose the log.
 /home/ubuntu/zero/mynode/start.out {
     size 200M
     rotate 10

@@ -1,71 +1,73 @@
-# /etc/nginx/sites-available/default
-# Validated on Ubuntu 18.04 [18.04]: structure and rules as on the running host. Other releases: InsightSetup.md 4.6.
-# Enabled via symlink: /etc/nginx/sites-enabled/default -> this file
-# (stock nginx.conf does `include /etc/nginx/sites-enabled/*;`). conf.d/ is empty.
-#
-# TLS terminates here; nginx reverse-proxies cleartext to bitcore on :3001.
-# Proxy target 127.0.0.1:3001 = bitcore HTTP port.
-# Certs: Cloudflare Origin CA, or Let's Encrypt by webroot under /etc/letsencrypt/live/
-# (InsightSetup.md 6.1). explorer.example.com / .net stand for the explorer's names.
-#
-# Only the explorer server blocks are shown.
-#
-# 18.04 note: NO proxy_read_timeout / proxy_buffering / client_max_body_size
-# overrides — defaults apply. proxy_read_timeout 60s matches keepalive_timeout 60
-# and is fine for short JSON; raise proxy_read_timeout if a long address-history
-# call hits the 60s ceiling.
-# After editing: sudo nginx -t  &&  sudo systemctl reload nginx
+## /etc/nginx/sites-available/default (root, 644), enabled by its symlink in sites-enabled/.
+## Only the explorer's server blocks; a host may serve other names beside them. Design: InsightSetup §6.
 
-# Behind Cloudflare, $remote_addr is the Cloudflare edge; keep the visitor address as
-# the last field. bitcore logs only failed requests, so this is the one access log.
+# combined plus the visitor address Cloudflare reports; $remote_addr is the Cloudflare edge
 log_format insight_cf '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent "$http_referer" "$http_user_agent" "$http_cf_connecting_ip"';
 
-# HTTP :80 — explorer.example.com / explorer.example.net
 server {
-    server_name explorer.example.com explorer.example.net;
+    server_name insight.example.com insight.example.net;
     access_log /var/log/nginx/nginx_insight80.log;
-    listen 80; listen [::]:80;
-    # ACME HTTP-01 for the webroot certificates (InsightSetup.md 6.1), before any redirect
-    location /.well-known/acme-challenge/ { root /var/www/certbot-webroot; }
-    # Cloudflare's Flexible SSL mode reaches the origin over HTTP whatever the browser
-    # used, so an unconditional redirect here loops through Cloudflare. CF-Visitor
-    # carries the browser's scheme: redirect only requests that really were http.
-    location = / {
-        if ($http_cf_visitor !~ '{"scheme":"https"}') { return 301 https://$host$request_uri; }
-        return 301 https://explorer.example.com/insight;
+
+    listen 80;
+    listen [::]:80;
+
+    # ACME HTTP-01 is answered before any redirect
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot-webroot;
     }
+
+    location = / {
+        # Cloudflare "Flexible" SSL reaches the origin over HTTP whatever the browser used,
+        # so an unconditional redirect loops; CF-Visitor carries the browser's scheme.
+        if ($http_cf_visitor !~ '{"scheme":"https"}') {
+            return 301 https://$host$request_uri;
+        }
+        return 301 https://insight.example.com/insight;
+    }
+
     location / {
-        if ($http_cf_visitor !~ '{"scheme":"https"}') { return 301 https://$host$request_uri; }
+        if ($http_cf_visitor !~ '{"scheme":"https"}') {
+            return 301 https://$host$request_uri;
+        }
         proxy_pass http://127.0.0.1:3001/;
     }
 }
 
-# HTTPS :443 — explorer.example.com / explorer.example.net  (Certbot)
 server {
-    server_name explorer.example.com explorer.example.net;
+    server_name insight.example.com insight.example.net;
     keepalive_timeout 60;
     access_log /var/log/nginx/nginx_insight443.log insight_cf;
-    listen [::]:443 ssl; listen 443 ssl;
-    ssl_certificate     /etc/letsencrypt/live/explorer.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/explorer.example.com/privkey.pem;
+
+    listen [::]:443 ssl;
+    listen 443 ssl;
+    ssl_certificate /etc/letsencrypt/live/insight.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/insight.example.com/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
-    # ACME HTTP-01 for the webroot certificates (InsightSetup.md 6.1), before any redirect
-    location /.well-known/acme-challenge/ { root /var/www/certbot-webroot; }
-    # robots.txt is answered for every agent, so user-agent blocks belong inside
-    # `location /`, where a blocked crawler can still read that it is excluded.
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot-webroot;
+    }
+
+    # served to every agent, so blocked bots can read that they are excluded
     location = /robots.txt {
         default_type text/plain;
         return 200 "User-agent: *\nDisallow: /insight-api-zero/\nDisallow: /socket.io/\nCrawl-delay: 10\n\nUser-agent: Reflectionbot\nDisallow: /\n\nUser-agent: meta-externalagent\nDisallow: /\n";
     }
-    location = / { return 301 https://explorer.example.com/insight; }
+
+    location = / {
+        return 301 https://insight.example.com/insight;
+    }
+
     # only the explorer's paths reach bitcore; scanner probes (.php, .env, .git, wp-*) end here
     location ~ ^/(?!insight(/|-api-zero/|$)|socket\.io/|robots\.txt$|\.well-known/acme-challenge/) {
         return 404;
     }
+
     location / {
-        # crawlers that ignored robots.txt and flooded the API and socket.io
-        if ($http_user_agent ~* "Applebot|Reflectionbot|meta-externalagent") { return 403; }
+        if ($http_user_agent ~* "Applebot|Reflectionbot|meta-externalagent") {
+            return 403;
+        }
         proxy_pass http://127.0.0.1:3001/;
     }
 }

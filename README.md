@@ -35,10 +35,10 @@ software engineer.
 |---|---|
 | [README.md](README.md) | This overview and entry points |
 | [InsightSetup.md](InsightSetup.md) | The reference: architecture, packages and lineage, configuration, supervision and failure design, install, operation, recovery, nginx, the code changes and known defects, developer notes, integrator API, UI bundle |
-| [`config/`](config/) | Sample configuration for the host that serves the explorer (`zerod`, `bitcore`, nginx, journald) |
-| [`error/`](error/) | Reference copies of modified backend files, and corrected package READMEs |
-| [`samples/`](samples/) | Reference copies of modified UI files under `insight-ui-zero/public/` |
-| [`scripts/`](scripts/) | Explorer checks: `insight-smoke.sh` (read-only smoke test; host values in a config file, template `insight-smoke.conf.example`), `insight-txsize.sh` (`/tx/send` body limit). Repository checks: `repo-public-scan.sh` (secrets and private names before a push), `repo-py3-check.py` and `repo-py3-inline.py` (Python version checks), `repo-script-inventory.py` (script inventory) |
+| [`config/`](config/) | Definitive configuration samples for the host that serves the explorer (`zerod`, `bitcore`, nginx, journald); placeholders and comment markers: InsightSetup introduction |
+| [`error/`](error/) | Definitive copies of modified backend files, and corrected package READMEs; a host's `node_modules/` holds local deployments of them |
+| [`samples/`](samples/) | Definitive copies of modified UI files under `insight-ui-zero/public/` |
+| [`scripts/`](scripts/) | Explorer checks: `insight-smoke.sh` (read-only smoke test; host values in a config file, template `insight-smoke.conf.example`), `insight-txsize.sh` (`/tx/send` body limit), `insight-config-check.py` with `insight-config-check.map` (a host against `config/`, `error/`, `samples/`). Repository checks: `repo-public-scan.sh` (secrets and private names before a push), `repo-py3-check.py` and `repo-py3-inline.py` (Python version checks), `repo-script-inventory.py` (script inventory) |
 | [InsightPort.md](InsightPort.md) | Lineage, versions and upgrade targets, sibling projects, build toolchain, product backlog |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Commit convention, pre-push scan, script checks, planned hooks |
 | [InsightBlock.md](InsightBlock.md), [InsightFix.md](InsightFix.md), [Cleanup.md](Cleanup.md) | Superseded by InsightSetup (whole, §7, §5.5); kept for history |

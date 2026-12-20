@@ -260,7 +260,7 @@ Error lines in the journal reach nobody unless something forwards them. There ar
 three layers, each catching what the others cannot:
 
 1. **External HTTP check (off host).** A hosted uptime service polls
-   `https://explorer.example.com/insight-api-zero/sync` every 1–5 min, expects
+   `https://insight.example.com/insight-api-zero/sync` every 1–5 min, expects
    `"status":"finished"`, and emails on failure. It is the only layer that sees rows
    2 and 8 — host, network, nginx, TLS, Cloudflare. It needs no host change.
 2. **Health timer (on host).** A systemd timer runs a oneshot script every 2–5 min.
@@ -537,7 +537,7 @@ a requirement. Any proxy to `127.0.0.1:3001` that keeps the `/insight` and
 
 ```sh
 sudo nginx -t && sudo systemctl reload nginx
-curl -sI https://explorer.example.com/insight/ | head -1
+curl -sI https://insight.example.com/insight/ | head -1
 ```
 
 Certificate renewal. nginx may serve several Certbot lineages, the explorer's and
@@ -611,6 +611,6 @@ change the UI's expected prefix to match; changing only one side breaks the UI.
 ### B.2 Endpoints
 
 ```sh
-curl https://explorer.example.com/insight-api-zero/sync               # {status, syncPercentage, height}
-curl https://explorer.example.com/insight-api-zero/status?q=getInfo
+curl https://insight.example.com/insight-api-zero/sync               # {status, syncPercentage, height}
+curl https://insight.example.com/insight-api-zero/status?q=getInfo
 ```

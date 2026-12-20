@@ -40,6 +40,41 @@ interpreter; the long-term target is the current release's `python3` (3.12 on 24
 so modules removed in 3.12 (`imp`, `distutils`, `asyncore`, `asynchat`, `smtpd`) are
 not used. Third-party code that still needs Python 2 is listed, not imitated.
 
+**Names in examples.** Commands and samples use `insight.example.com` for the
+explorer's primary name and `insight.example.net` for its second name. The
+`example.com`, `.net` and `.org` domains are reserved for documentation (RFC 2606;
+RFC 6761 §6.5) and belong to no one. That matters in three ways:
+- a command run without editing reaches no third party and fails visibly;
+- a sample keeps valid syntax, so `nginx -t` or certbot `--dry-run` on a test host
+  can parse it before the names are replaced;
+- no deployment's names are tied to the repository: replace both names with the
+  explorer's real ones when installing.
+
+The `insight.` prefix matches the explorer's paths (`/insight/`, `/insight-api-zero/`).
+Angle-bracket placeholders (`<MEGA_ADDR>`, `<workdir>`) appear only in prose and as
+command arguments to replace, never in host names or in a runnable line, where the
+shell would read `<` and `>` as redirections. Credentials in samples are `<REDACTED>`.
+
+**Samples and reference copies are definitive.** [`error/`](error/) and
+[`samples/`](samples/) hold the definitive version of every changed package file
+(§7.1), and [`config/`](config/) the definitive configuration. A host's
+`node_modules/`, `/etc` and dotfiles are local deployments of them. A change is made
+here first and then copied to a host, never the other way; a fix first tried on a
+host counts only once it is here. The `zerocurrencycoin/*-zero` package repositories
+are to receive the same files on a branch (§7.1); until then these copies are the
+record. `scripts/insight-config-check.py` compares a host with them (§2.1).
+
+**Comments in samples.** Intent, reasons and how to apply a setting are in this
+document. A sample keeps only the comments that must stay next to the setting: a
+trap, or a caution whose neglect breaks something. Two markers:
+- `##` starts a note for the reader of the sample, such as where the file goes and
+  which section explains it. It is not part of the installed file, and the
+  comparison ignores it.
+- `#` marks a comment that belongs in the installed file as well.
+
+JSON has no comments, so `bitcore-node.json` carries a `_comment` key instead. Remove
+the key when installing; the comparison drops it.
+
 Command convention used below:
 
 ```sh
@@ -184,13 +219,39 @@ independent. `mynode` is the placeholder name from upstream's
 `bitcore-node create mynode`; it has no other meaning.
 
 [`config/`](config/) holds samples of the intended files. Nothing on a host reads
-them; compare against the live copies:
+them. All are validated **[18.04]** except `bitcore_start.sh` and
+`logrotate-bitcore`, which are *untested*.
+
+**Comparing a host with the repository.** `scripts/insight-config-check.py` reads
+[`scripts/insight-config-check.map`](scripts/insight-config-check.map), which lists
+every sample and reference copy with its standard host path. It then reads a second
+map kept with the host's own records, which adds:
+- `name` lines mapping the real host names to the placeholders;
+- `file` lines for host paths that differ from the standard;
+- `expect` lines for deviations that are known and have a reason.
+
+Each host file is normalized toward the sample's form before the comparison, with
+one method per kind of file:
+
+| Kind | Files | Normalized by |
+|---|---|---|
+| `bytes` | `error/`, `samples/` | nothing: identical or not |
+| `lines` | units, `bitcore_start.sh` | dropping `##` lines and blank lines |
+| `keyvalue` | `zero.conf`, the journald drop-in | dropping every comment; only `key=value` pairs count |
+| `json` | `bitcore-node.json` | parsing; key order, layout and `_comment` do not count |
+| `nginx` | the vhost | dropping comments and layout; on the host, only the top-level directives and the server blocks for the sample's names count |
+
+Credentials compare as `<REDACTED>` on both sides. Run it without root and without
+writing anything:
 
 ```sh
-cd config        # in a checkout of this repository
-diff bitcore.service /etc/systemd/system/bitcore.service
-diff zerod.service   /etc/systemd/system/zerod.service
+python3 -I scripts/insight-config-check.py scripts/insight-config-check.map host.map
 ```
+
+Exit 0: every file matches, apart from the known deviations, which are listed.
+Exit 1: drift, shown as a diff of the normalized forms. Exit 2: a file is missing.
+After an intended change, update the sample first, then the host (*Samples and
+reference copies are definitive*, above).
 
 ### 2.2 Node runtime
 
@@ -917,14 +978,26 @@ The sample vhost [`config/nginx-default`](config/nginx-default) is what we run, 
 a requirement. Any proxy to `127.0.0.1:3001` that keeps the `/insight` and
 `/insight-api-zero/` paths works.
 
-- TLS: §6.1.
+- The vhost file is `sites-available/default`, enabled by its symlink in
+  `sites-enabled/` (the stock `nginx.conf` includes that directory; `conf.d/` stays
+  empty). The sample shows only the explorer's two server blocks; a host may serve
+  other names from the same file.
+- TLS: §6.1. Both server blocks answer ACME HTTP-01 from the webroot before any
+  redirect or proxy rule, so renewal never depends on bitcore.
+- Port 80 redirects to HTTPS only when the browser really used HTTP. In Cloudflare's
+  *Flexible* mode the edge reaches the origin over HTTP whatever the browser used, so
+  an unconditional redirect would loop. The `CF-Visitor` header carries the browser's
+  scheme. In *Full (strict)* mode (§6.1) the rule is harmless.
+- Log format `insight_cf` is `combined` plus `$http_cf_connecting_ip`:
+  `$remote_addr` is the Cloudflare edge, and bitcore logs only failed requests, so
+  this access log is the one record of who asked for what.
 - `/` returns 301 to `/insight`. Only the explorer's paths go by `proxy_pass` to
   `127.0.0.1:3001/`: `/insight`, `/insight/…`, `/insight-api-zero/…` and
   `/socket.io/`. nginx answers everything else with 404 itself (scanner probes for
   `.php`, `.env`, `.git`, `wp-*`), so they cost bitcore nothing.
 - Crawlers that ignore robots.txt get 403 by user agent inside the proxied location;
   `/robots.txt` stays readable to them. Check:
-  `curl -s -o /dev/null -w '%{http_code}' -A meta-externalagent https://explorer.example.com/insight/`
+  `curl -s -o /dev/null -w '%{http_code}' -A meta-externalagent https://insight.example.com/insight/`
   → 403, and `/wp-login.php` → nginx's own `404 Not Found` page.
 - **[18.04]** (§4.6 P7, P8) No proxy timeout, buffering or body-size overrides. The default
   `proxy_read_timeout 60s` suits short JSON; raise it only if long address-history
@@ -932,7 +1005,7 @@ a requirement. Any proxy to `127.0.0.1:3001` that keeps the `/insight` and
 
 ```sh
 sudo nginx -t && sudo systemctl reload nginx
-curl -sI https://explorer.example.com/insight/ | head -1
+curl -sI https://insight.example.com/insight/ | head -1
 ```
 
 ### 6.1 Origin certificates
@@ -979,7 +1052,7 @@ proxied.
 ```sh
 sudo certbot certificates
 sudo certbot renew --dry-run
-n=explorer.example.com
+n=insight.example.com
 echo | openssl s_client -connect 127.0.0.1:443 -servername $n 2>/dev/null | openssl x509 -noout -enddate
 sudo openssl x509 -noout -enddate -in /etc/letsencrypt/live/$n/cert.pem      # must match
 ```
@@ -1127,8 +1200,8 @@ sudo awk -v t="$since" '($1" "$2) >= t && /\[crit\].*\/var\/lib\/nginx/' /var/lo
 
 # 3. a slow client forces a temp file; compare with the size bitcore serves
 want=$(curl -s http://127.0.0.1:3001/insight/js/vendors.min.js | wc -c)
-got=$(curl -sk --resolve explorer.example.com:443:127.0.0.1 --limit-rate 100k \
-  https://explorer.example.com/insight/js/vendors.min.js | wc -c)
+got=$(curl -sk --resolve insight.example.com:443:127.0.0.1 --limit-rate 100k \
+  https://insight.example.com/insight/js/vendors.min.js | wc -c)
 [ "$got" = "$want" ] && echo ok || echo "TRUNCATED $got of $want"
 ```
 
@@ -1655,7 +1728,7 @@ mega-address with a clean `413`, not an abort (substitute a known mega-address):
 
 ```sh
 curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' \
-  https://explorer.example.com/insight-api-zero/addr/<MEGA_ADDR>/utxo
+  https://insight.example.com/insight-api-zero/addr/<MEGA_ADDR>/utxo
 # expect 413 on an ~800k-UTXO mega-address; the ~80k-UTXO address returns 200 ~20.7 MB
 ```
 
@@ -1807,8 +1880,8 @@ change the UI's expected prefix to match; changing only one side breaks the UI.
 ### B.2 Endpoints
 
 ```sh
-curl https://explorer.example.com/insight-api-zero/sync                 # {status, syncPercentage, height}
-curl https://explorer.example.com/insight-api-zero/status?q=getInfo
+curl https://insight.example.com/insight-api-zero/sync                 # {status, syncPercentage, height}
+curl https://insight.example.com/insight-api-zero/status?q=getInfo
 ```
 
 ### B.3 Using the API: limits and client behaviour

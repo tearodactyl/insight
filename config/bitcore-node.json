@@ -1,5 +1,5 @@
 {
-  "_comment": "Reference copy, deployed as ~/zero/mynode/bitcore-node.json mode 640. rpcuser/rpcpassword must match ~/.zero/zero.conf; real values are redacted here and live only in the on-disk copies. Remove this _comment line in the deployed file.",
+  "_comment": "~/zero/mynode/bitcore-node.json (ubuntu, 640). Keys: InsightSetup §2.4. RPC values must match zero.conf.",
   "network": "livenet",
   "port": 3001,
   "services": [
