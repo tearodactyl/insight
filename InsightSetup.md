@@ -1276,6 +1276,7 @@ listed in the right-hand column where they exist.
 | `insight-api-zero` | `lib/ratelimiter.js` | one warning per limited client and window (§7.12) | `error/ratelimiter.js` |
 | `insight-api-zero` | `lib/addresses.js` | #3 OOM cap | `error/addresses.js` |
 | `insight-api-zero` | `lib/currency.js` | #4 TLS CA trust + price-feed JSON shape | `error/currency.js` |
+| `insight-api-zero` | `lib/common.js` | one line per repeated `RPCError`, readable empty `-25` (§7.12) | `error/common.js` |
 | `insight-ui-zero` | `public/views/includes/connection.html` | zerod offline banner (§7.9) | `error/insight-ui-zero/public/views/includes/connection.html`, `samples/views/includes/connection.html` |
 | `insight-ui-zero` | `public/css/custom.css` | ice-blue light theme (new file) | `samples/css/custom.css` |
 | `insight-ui-zero` | `public/index.html` | sized-PNG favicon links + `custom.css` `<link>` | `samples/index.html` |
@@ -1823,10 +1824,38 @@ public explorer, most of it duplicating nginx's access log. The changes:
 With them, nginx's access log is the only per-request record; behind Cloudflare it
 must log the visitor address (`config/nginx-default`, `log_format insight_cf`).
 
-Not covered: while zerod is unreachable, every failing API request logs an
-`RPCError` with its stack, about ten lines each. During an outage that can exceed
-journald's per-unit rate limit (1000 lines per 30 s by default), and journald then
-drops lines, startup messages included; syslog keeps them.
+**`insight-api-zero/lib/common.js`.** `handleErrors()` is the error path of every API
+route. Upstream it has two flaws:
+- While zerod is unreachable, every API request fails with the same `RPCError`, and
+  upstream logs its stack, about ten lines a request. During an outage that exceeds
+  journald's per-unit rate limit (1000 lines per 30 s by default), and journald then
+  drops lines, startup messages included.
+- zerod refuses a second version of a transaction that spends the same input as
+  one in its mempool with code `-25` and an empty reason, so the client sees
+  `. Code:-25`.
+
+The change:
+- Each distinct `RPCError` message is logged once a minute, as one line, with the
+  count of repeats since the last line:
+  `RPCError: <message> (repeated N times since last logged)`.
+- The table of messages is cleared past 100 entries, so it stays bounded.
+- Other errors still log their stack, and all replies keep their status: 503 for
+  RPC failures, 400 with the code for RPC refusals.
+- An empty `-25` reason becomes `Transaction rejected: it conflicts with a
+  transaction already in the mempool`, so the reply stays `400 … Code:-25` (B.3).
+
+A count is printed only when the message recurs after its interval; there is no
+timer. The `-25` wording is inferred from the zcashd-derived mempool code and is
+*untested* against a live conflict.
+
+Check, offline, with stub objects:
+- 150 refused RPCs within a minute give one line;
+- the next one, 61 s later, carries `(repeated 149 times …)`;
+- a `-25` with an empty reason gets the new text, and one with a reason is
+  unchanged.
+
+On a host: stop zerod for about a minute under traffic and expect one `RPCError`
+line per minute in `journalctl -u bitcore`.
 
 ---
 
@@ -1899,7 +1928,9 @@ limits are the sample configuration's (§2.4, §6); a host may set others.
 Client patterns and what to do:
 
 - **`400 … Code:-25` right after a send.** A second version of a transaction that
-  spends the same input is refused with code -25, often with no message text. The
+  spends the same input is refused with code -25, often with no message text (with
+  `common.js` of §7.12 it reads `Transaction rejected: it conflicts with a transaction
+  already in the mempool`). The
   first version is in the mempool or the chain. Check it with
   `GET /insight-api-zero/tx/<txid>` instead of re-signing.
 - **The same rejected transaction sent again and again.** A 413 or a -25 does not

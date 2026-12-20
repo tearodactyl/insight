@@ -19,6 +19,7 @@ file bytes error/index.js        ~/zero/mynode/node_modules/insight-api-zero/lib
 file bytes error/ratelimiter.js  ~/zero/mynode/node_modules/insight-api-zero/lib/ratelimiter.js
 file bytes error/addresses.js    ~/zero/mynode/node_modules/insight-api-zero/lib/addresses.js
 file bytes error/currency.js     ~/zero/mynode/node_modules/insight-api-zero/lib/currency.js
+file bytes error/common.js       ~/zero/mynode/node_modules/insight-api-zero/lib/common.js
 file bytes error/insight-ui-zero/public/views/includes/connection.html ~/zero/mynode/node_modules/insight-ui-zero/public/views/includes/connection.html
 
 file bytes samples/css/custom.css              ~/zero/mynode/node_modules/insight-ui-zero/public/css/custom.css
