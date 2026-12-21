@@ -8,7 +8,8 @@
 # of extra patterns, one per line as `name<TAB>regex` (host names, providers,
 # internal paths, personal data); keep it outside the public repository, since it
 # lists what must not appear. Every PATTERNS entry must have zero hits.
-# Prints hit counts for the tree and the full history; -v shows tree hits.
+# Prints hit counts for the tree, the full history and the commit messages of all
+# refs; -v shows tree hits.
 # Exit 0 when the working tree is clean, 1 on hits, 2 on bad usage.
 
 R=${1:?usage: repo-public-scan.sh REPO [PATTERNS] [-v]}
@@ -39,21 +40,24 @@ fi
 allow_ip='^(127\.0\.0\.1|0\.0\.0\.0|192\.0\.2\.[0-9]+|198\.51\.100\.[0-9]+|203\.0\.113\.[0-9]+|173\.245\.48\.0)$'
 
 bad=0
-printf '%-16s %8s %10s\n' pattern tree history
+printf '%-16s %8s %10s %9s\n' pattern tree history messages
+msgs=$(git log --all --format=%B 2>/dev/null)
 for k in "${!P[@]}"; do
   t=$(git grep --untracked -EIn "${P[$k]}" -- . 2>/dev/null)   # new files count too
   h=$(git grep -EIn "${P[$k]}" $(git rev-list --all) 2>/dev/null | cut -d: -f2-)
+  m=$(echo "$msgs" | grep -E "${P[$k]}")
   if [ "$k" = ipv4_not_local ]; then
     t=$(echo "$t" | grep -oE "${P[$k]}" | grep -vE "$allow_ip"); h=$(echo "$h" | grep -oE "${P[$k]}" | grep -vE "$allow_ip")
+    m=$(echo "$m" | grep -oE "${P[$k]}" | grep -vE "$allow_ip")
   fi
   if [ "$k" = ipv6_global ]; then   # 2001:db8::/32 is the documentation range
-    t=$(echo "$t" | grep -v '2001:db8:'); h=$(echo "$h" | grep -v '2001:db8:')
+    t=$(echo "$t" | grep -v '2001:db8:'); h=$(echo "$h" | grep -v '2001:db8:'); m=$(echo "$m" | grep -v '2001:db8:')
   fi
   if [ "$k" = rpc_credential ] || [ "$k" = token ]; then   # upstream sample values are public
-    t=$(echo "$t" | grep -v 'ZeroNode'); h=$(echo "$h" | grep -v 'ZeroNode')
+    t=$(echo "$t" | grep -v 'ZeroNode'); h=$(echo "$h" | grep -v 'ZeroNode'); m=$(echo "$m" | grep -v 'ZeroNode')
   fi
-  nt=$(echo -n "$t" | grep -c .); nh=$(echo -n "$h" | sort -u | grep -c .)
-  printf '%-16s %8s %10s\n' "$k" "$nt" "$nh"
+  nt=$(echo -n "$t" | grep -c .); nh=$(echo -n "$h" | sort -u | grep -c .); nm=$(echo -n "$m" | grep -c .)
+  printf '%-16s %8s %10s %9s\n' "$k" "$nt" "$nh" "$nm"
   [ $v = 1 ] && [ "$nt" -gt 0 ] && echo "$t" | cut -c1-140 | head -20
   [[ " $must_zero " == *" $k "* ]] && [ "$nt" -gt 0 ] && bad=1
 done
