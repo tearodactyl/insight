@@ -1287,9 +1287,12 @@ listed in the right-hand column where they exist.
 | `insight-ui-zero` | `public/views/includes/search.html` | search form | `samples/views/includes/search.html` |
 | `insight-ui-zero` | `public/img/icons/favicon-16x16.png` | sized PNG favicon (new file) | `samples/img/icons/favicon-16x16.png` |
 | `insight-ui-zero` | `public/img/icons/favicon-32x32.png` | sized PNG favicon (new file) | `samples/img/icons/favicon-32x32.png` |
+| `insight-ui-zero` | `public/js/main.min.js` | USD amounts rounded to 4 decimals, not 2 (§7.13); hand-patch | `error/insight-ui-zero/public/js/main.min.js` |
+| `insight-ui-zero` | `public/src/js/controllers/currency.js` | the same change in the source, not served (§7.13) | `error/insight-ui-zero/public/src/js/controllers/currency.js` |
 
-The six backend files are source hardening in the API and node packages. The UI
-entries are HTML/CSS/assets only — no `main.min.js` changes (Appendix C).
+The backend files are source hardening in the API and node packages. The UI entries
+are HTML/CSS/assets, plus one hand-patch of `main.min.js` mirrored in its source
+(§7.13, Appendix C.5).
 
 ### 7.2 Crash signatures
 
@@ -1856,6 +1859,42 @@ Check, offline, with stub objects:
 
 On a host: stop zerod for about a minute under traffic and expect one `RPCError`
 line per minute in `journalctl -u bitcore`.
+
+### 7.13 USD amounts shown as zero
+
+With the footer currency set to USD, `getConvertion()` in the UI's
+`CurrencyController` multiplies each ZER amount by the price from
+`/insight-api-zero/currency` and rounds the result. Upstream rounds to 2 decimals,
+which suits coins worth dollars. At ZER's price (about $0.014 in Dec 2026) every
+amount under about 0.36 ZER rounded to 0, and the `toFixed(8)` guard against
+scientific notation then printed it as `0.00000000 USD`. Most outputs of a Zero block
+are below that, for example the fixed 0.10125 ZER coinbase share.
+
+The change rounds USD to 4 decimals. The `mZER` and `bits` branches are unchanged.
+
+| File | Change |
+|---|---|
+| `public/js/main.min.js` (served) | `"USD"===this.symbol?response=_roundFloat(value*this.factor,4)`, was `,2`; the string occurs once |
+| `public/src/js/controllers/currency.js` (source) | the same, so a rebuild keeps it (Appendix C.5) |
+
+Results at $0.01384523: 17.13 ZER → `0.2372 USD` (was 0.24), 1.35 → `0.0187` (0.02),
+0.10125 → `0.0014` (0), 21,982 → `304.3498` (304.35). Amounts under about 0.0036 ZER,
+mostly fees, still show 0; rounding to significant digits would remove that limit at
+the cost of a larger edit.
+
+**Deploying.** Static file, no restart. The bundle is served with
+`Cache-Control: public, max-age=14400`, so browsers and a CDN may keep the old copy
+for up to 4 hours: purge it at the CDN, and Shift-reload to check.
+
+**Checking.** Before deploying, run the old and new `getConvertion` under Node on a few
+amounts, for USD and `bits`. After deploying, open a block page with USD selected.
+
+**Known defect, not changed: price 0 after a restart.** `insight-api-zero`'s
+`CurrencyController` starts with `usd = 0`. The first request after bitcore starts
+begins the price fetch but is answered at once with `usd: 0`. The UI reads the price
+once per page load, so a page loaded then shows every amount as 0 until it is
+reloaded. A fix would fetch the price at startup, and the UI would fetch it again
+when it gets 0.
 
 ---
 
