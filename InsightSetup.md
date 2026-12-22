@@ -301,6 +301,7 @@ the unit passes them on the command line.
 | `dbcache` | unset on a 4 GiB host (default 800); `2048` on 8 GiB | MiB, total of three caches; split below |
 | `uacomment` | `bitcore` | optional |
 | `showmetrics` | `0` | no console screen on servers |
+| `disablewallet` | `1` | an explorer needs no wallet. Without it every `getinfo`, which insight's `/status` calls, reserves and returns a key under the wallet lock (two log lines each). insight reads none of the wallet fields |
 
 **dbcache split.** `-dbcache` is one total, in MiB, default `nDefaultDbCache = 800`
 (`src/txdb.h`; bounds 4 to 16384). It is a fixed default, not derived from RAM; 800
@@ -1277,6 +1278,7 @@ listed in the right-hand column where they exist.
 | `insight-api-zero` | `lib/addresses.js` | #3 OOM cap | `error/addresses.js` |
 | `insight-api-zero` | `lib/currency.js` | #4 TLS CA trust + price-feed JSON shape | `error/currency.js` |
 | `insight-api-zero` | `lib/common.js` | one line per repeated `RPCError`, readable empty `-25` (§7.12) | `error/common.js` |
+| `insight-api-zero` | `lib/transactions.js` | `tx/send` without `rawtx` → 400 `Missing rawtx. Code:-22`, was a 500 with the stack shown to the client (§7.11) | `error/insight-api-zero/lib/transactions.js` |
 | `insight-ui-zero` | `public/views/includes/connection.html` | zerod offline banner (§7.9) | `error/insight-ui-zero/public/views/includes/connection.html`, `samples/views/includes/connection.html` |
 | `insight-ui-zero` | `public/css/custom.css` | ice-blue light theme (new file) | `samples/css/custom.css` |
 | `insight-ui-zero` | `public/index.html` | sized-PNG favicon links + `custom.css` `<link>` | `samples/index.html` |
@@ -1303,7 +1305,7 @@ Taken from the `bitcore` log at the time of each crash.
 | 1 | `RangeError: Index out of range` in tx parser | 2022-09 (recurs ×2 2022-09, 2023-06; absent 2024–2026) | Yes — kills process | Malformed/truncated tx buffer off the ZMQ `rawtx` topic makes `Transaction.fromBuffer` read past the end; the throw is uncaught in the event handler. **Two doors** (inv path + rawtx path). |
 | 2 | `Error: EMFILE: too many open files` | 2026-06-20 | Yes | Stale datadir lock → ~5 s restart loop leaks ZMQ sockets/fds until `ulimit -n`. `startRetryCount: 60` made it worse. |
 | 3 | `FATAL ERROR: ... JS heap out of memory` (abort + core) | 2025-06 | Yes | One Express `response.send()` builds a ~163 MB string (163144806 bytes, `response.js:107`) — oversized unpaginated API response — past the ~1.4 GB Node-8 heap. |
-| 4 | `Error: certificate has expired` | 2024-05 (repeats ~10 min) | No — kept serving | Outbound price-feed TLS fails under Node 8.17's stale bundled CA roots. |
+| 4 | `Error: certificate has expired` | 2023-05 at the latest (hundreds a day from 31 May 2023, found by a log index); repeats ~10 min | No — kept serving | Outbound price-feed TLS fails under Node 8.17's stale bundled CA roots. |
 
 The Node-8 constraint behind #4 is in §1.3; the lock mechanics behind #2 in §5.2.
 
@@ -1749,6 +1751,15 @@ The front-page price ticker showing a live USD/BTC value is the user-visible pro
 **UI banner:** §7.9.
 
 ### 7.11 Known defects
+
+**`tx/send` without `rawtx` (fixed).** `TxController.send` passed `req.body.rawtx`
+unchecked to `bitcoind-rpc`, whose argument converter calls `toString()`. A POST with
+no `rawtx` threw before any RPC call. Express answered 500, and without `NODE_ENV` its
+error page showed the stack and install paths. The process did not crash. The fix
+answers a missing or `null` `rawtx` with 400 `Missing rawtx. Code:-22`, the code zerod
+gives for an undecodable transaction. Empty and non-string values still go to zerod,
+which answers the same code. Running bitcore with `NODE_ENV=production` would hide
+stacks from any other uncaught route error.
 
 **SIGTERM is not handled.** `systemctl stop` sends `KillSignal`, by default SIGTERM
 (15). `start.js` registers its clean-shutdown handler for SIGINT only, so on SIGTERM
