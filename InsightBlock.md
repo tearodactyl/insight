@@ -386,7 +386,7 @@ to `package.json` that names them and the guards below.
 |---|---|---|---|
 | `preinstall` script | `~/zero/mynode/package.json` | `npm install` from any shell | `ALLOW_NPM_INSTALL=1` |
 | `npm()` wrapper | `~/.bashrc`, armed by `.npm-locked` | tree-changing subcommands, interactive bash only | `command npm …` |
-| snapshot | `~/zero/mynode/SAVE/node_modules.<date>.tgz` | — (recovery) | — |
+| snapshot | `~/zero/mynode/OLD/node_modules.<date>.tgz` | — (recovery) | — |
 
 A non-interactive `npm ci` passes both guards; recover from the snapshot.
 
@@ -400,7 +400,7 @@ snapshot. Restart bitcore to load the change.
 cd ~/zero/mynode
 cp bitcore-node.json bitcore-node.json.$(date +%Y%m%d-%H%M%S)
 sudo systemctl stop bitcore
-tar -czf SAVE/node_modules.$(date +%Y%m%d).tgz node_modules package.json package-lock.json bitcore-node.json
+tar -czf OLD/node_modules.$(date +%Y%m%d).tgz node_modules package.json package-lock.json bitcore-node.json
 # update the packages to the target commits:
 ALLOW_NPM_INSTALL=1 command npm install
 # re-apply every patch in the InsightFix.md manifest; rebuild the UI if its bundle changed (§4.1 step 4)
